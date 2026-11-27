@@ -343,30 +343,48 @@ Art::Art() {
     //   row 2: left end, ridge x4,       right end
     //   row 3: left end, lower slope x4, right end
     // The ends are triangles, so together the pieces form a pitched roof.
-    const Color roofRed = rgba(184, 72, 58);
-    const Color roofDark = rgba(110, 36, 32);
-    sprites_["roof_mid_top"] = makeSprite(16, 16, [roofRed, roofDark](int x, int y) {
+    const Color roofRed = rgba(176, 70, 56);
+    const Color roofDark = rgba(92, 34, 30);
+    const Color roofRidge = rgba(214, 120, 96);
+    // Shingles: rows 4 pixels high, every other row shifted half a shingle, and one tone per shingle
+    // (not per pixel), so each slope reads as neat rows of tiles.
+    auto slope = [=](int x, int y, uint32_t seed, int lift) {
+        if (y % 4 == 0) return shade(roofRed, lift - 12);  // course seam
+        const int row = y / 4;
+        if ((x + (row % 2) * 4) % 8 == 0) return shade(roofRed, lift - 6);  // shingle seam
+        const int col = (x + (row % 2) * 4) / 8;
+        const int tone = static_cast<int>(hash2(col, row, seed) % 3) * 3 - 3;
+        return shade(roofRed, lift + tone);
+    };
+    sprites_["roof_mid_top"] = makeSprite(16, 16, [=](int x, int y) {
         if (y == 15) return roofDark;  // seam where the slope meets the ridge
-        int course = y % 4 == 0 ? -22 : 0;
-        return shade(roofRed, course + static_cast<int>(hash2(x, y, 21) % 5) - 2);
+        return slope(x, y, 21, 6);     // the upper slope catches the light
     });
-    sprites_["roof_mid_bottom"] = makeSprite(16, 16, [roofRed, roofDark](int x, int y) {
-        if (y == 0) return roofDark;  // seam where the slope meets the ridge
-        int course = y % 4 == 0 ? -22 : 0;
-        return shade(roofRed, course - 14 + static_cast<int>(hash2(x, y, 22) % 5) - 2);
+    sprites_["roof_mid_bottom"] = makeSprite(16, 16, [=](int x, int y) {
+        if (y == 0) return roofDark;   // seam where the slope meets the ridge
+        return slope(x, y, 22, -8);
     });
-    sprites_["roof_ridge"] = makeSprite(16, 16, [roofDark](int, int y) {
-        if (y == 7 || y == 8) return shade(roofDark, 18);  // ridge highlight
-        return roofDark;
+    // The ridge is a dark cap with a light line along its middle.
+    sprites_["roof_ridge"] = makeSprite(16, 16, [=](int, int y) {
+        if (y == 0 || y == 15) return roofDark;
+        if (y == 7 || y == 8) return roofRidge;
+        return shade(roofDark, 10);
     });
-    // Triangle with its base on the outer edge and its point toward the middle.
-    sprites_["roof_left_end"] = makeSprite(16, 16, [roofRed](int x, int y) {
-        bool inside = std::fabs(y - 7.5) <= (15 - x) / 2.0;
-        return inside ? shade(roofRed, 10) : rgba(60, 24, 22);
+    // Hip ends: each tile is a full piece of roof, split by a dark hip line from the corners to the middle.
+    // The triangle is the lit face, and the corners are the darker face beside it.
+    sprites_["roof_left_end"] = makeSprite(16, 16, [=](int x, int y) {
+        const double half = (15 - x) / 2.0;
+        const double d = std::fabs(y - 7.5);
+        if (d > half) return shade(roofRed, -26);
+        if (d > half - 1.0) return roofDark;
+        return shade(roofRed, 8 - x / 2 + (y % 4 == 0 ? -18 : 0));
     });
-    sprites_["roof_right_end"] = makeSprite(16, 16, [roofRed](int x, int y) {
-        bool inside = std::fabs(y - 7.5) <= x / 2.0;
-        return inside ? shade(roofRed, -10) : rgba(60, 24, 22);
+    sprites_["roof_right_end"] = makeSprite(16, 16, [=](int x, int y) {
+        const double half = x / 2.0;
+        const double d = std::fabs(y - 7.5);
+        if (d > half) return shade(roofRed, -26);
+        if (d > half - 1.0) return roofDark;
+        return shade(roofRed, -8 + x / 3 + (y % 4 == 0 ? -18 : 0));
     });
     // Placeholder server rack: a dark cabinet with a column of status lights.
     sprites_["server_rack"] = makeSprite(16, 16, [](int x, int y) {
