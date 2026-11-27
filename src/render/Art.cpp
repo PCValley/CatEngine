@@ -619,6 +619,12 @@ Art::Art() {
         const bool cross = (x >= 7 && x < 10) || (y >= 6 && y < 9);
         return cross ? rgba(254, 204, 0) : rgba(0, 106, 167);
     });
+    // Estonian flag: blue, black and white stripes.
+    sprites_["flag_et"] = makeSprite(24, 16, [](int, int y) {
+        if (y < 6) return rgba(0, 114, 206);
+        if (y < 11) return rgba(0, 0, 0);
+        return rgba(255, 255, 255);
+    });
     sprites_["flag_ru"] = makeSprite(24, 16, [](int, int y) {
         if (y < 6) return rgba(255, 255, 255);
         if (y < 11) return rgba(0, 57, 166);
