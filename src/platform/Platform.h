@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <memory>
 #include <string>
 #include <unordered_set>
@@ -10,9 +11,17 @@ namespace pv {
 
 // Key names are lowercase: "a".."z", "0".."9", "up", "down", "left", "right",
 // "space", "tab", "esc", "enter", "f5", "f6", "f11".
+// Scripts see the logical view: `down` and `pressed` hold action names ("e", "esc", "up", ...), which the
+// engine maps from the physical keys in `binds`. The platform fills the raw view, where names are physical
+// keys, and gamepad buttons are prefixed with "pad:".
 struct Input {
     std::unordered_set<std::string> down;     // held right now
     std::unordered_set<std::string> pressed;  // went down since the last game update
+    // Action name -> the physical key that triggers it. Every action starts on its own name.
+    std::map<std::string, std::string> binds = {
+        {"up", "up"},   {"down", "down"}, {"left", "left"},   {"right", "right"}, {"e", "e"},
+        {"esc", "esc"}, {"f5", "f5"},     {"q", "q"},         {"r", "r"},
+    };
     bool padPressed = false;   // a gamepad button or direction went down during the last poll
     bool lastPad = false;      // the most recent input came from a gamepad, so hints show its glyphs
     std::string padStyle;      // "xbox" or "playstation" for the connected gamepad, empty if none

@@ -19,7 +19,8 @@ struct HostState {
     std::string configDir;         // where settings.txt and the first-launch marker live
     Canvas* canvas = nullptr;
     const Art* art = nullptr;
-    const Input* input = nullptr;
+    Input* input = nullptr;          // the logical view; key_bind changes its bindings
+    const Input* rawInput = nullptr; // the physical keys, for key_capture
     Audio* audio = nullptr;
     std::string dataDir;  // where write_file/read_file may read and write (relative paths only)
     std::mt19937 rng{1234};

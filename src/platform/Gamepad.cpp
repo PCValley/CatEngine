@@ -87,14 +87,16 @@ void Gamepad::close() {
 }
 
 void Gamepad::setKey(const char* key, bool down, Input& input) {
+    // Gamepad names skip the keyboard bindings, so a rebound key never changes what a button does.
+    const std::string name = std::string("pad:") + key;
     if (down) {
         // A key that was already held is not pressed again.
-        if (input.down.insert(key).second) {
-            input.pressed.insert(key);
+        if (input.down.insert(name).second) {
+            input.pressed.insert(name);
             input.padPressed = true;
         }
     } else {
-        input.down.erase(key);
+        input.down.erase(name);
     }
 }
 

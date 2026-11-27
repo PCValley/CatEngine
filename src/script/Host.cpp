@@ -5,6 +5,7 @@
 #include "audio/Audio.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -34,6 +35,7 @@ struct HintKey {
     const char* glyph;    // the glyph for the button that does this action
 };
 
+// The glyph name is also the action name the scripts use, so it finds the key the player bound.
 const HintKey kHintKeys[] = {
     {"E", "E", "e"},
     {"ESC", "ESC", "esc"},
@@ -45,6 +47,32 @@ const HintKey kHintKeys[] = {
     {"DPAD_H", "LEFT/RIGHT", "dpad"},
 };
 
+// The actions a key token stands for. The arrows make a whole group.
+std::vector<std::string> actionsOf(const std::string& token) {
+    if (token == "DPAD") return {"up", "down", "left", "right"};
+    if (token == "DPAD_V") return {"up", "down"};
+    if (token == "DPAD_H") return {"left", "right"};
+    return {token == "ESC" ? "esc" : token == "E" ? "e" : token == "F5" ? "f5" : token == "Q" ? "q" : "r"};
+}
+
+// The key the player bound to an action, in capitals.
+std::string boundName(const Input* input, const std::string& action) {
+    std::string key = action;
+    if (input != nullptr && input->binds.count(action)) key = input->binds.at(action);
+    for (char& c : key) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return key;
+}
+
+// True when one of the actions is bound to a key other than its default.
+bool anyRebound(const Input* input, const std::vector<std::string>& actions) {
+    if (input == nullptr) return false;
+    for (const std::string& action : actions) {
+        auto it = input->binds.find(action);
+        if (it != input->binds.end() && it->second != action) return true;
+    }
+    return false;
+}
+
 // A run of hint text: either plain text, or one key token.
 struct HintPiece {
     bool isKey = false;
@@ -52,7 +80,9 @@ struct HintPiece {
     std::string glyph;  // for a key token: the glyph name, such as "e" or "dpad"
 };
 
-std::vector<HintPiece> splitHint(const std::string& s) {
+// Splits hint text into plain text and key tokens. Once the player moves a key, the keyboard label
+// names the bound keys instead of the text's own label.
+std::vector<HintPiece> splitHint(const std::string& s, const Input* input) {
     std::vector<HintPiece> out;
     std::string plain;
     size_t i = 0;
@@ -80,7 +110,16 @@ std::vector<HintPiece> splitHint(const std::string& s) {
         plain += s.substr(i, open - i);
         if (!plain.empty()) out.push_back({false, plain, ""});
         plain.clear();
-        out.push_back({true, label.empty() ? key->label : label, key->glyph});
+        const std::vector<std::string> actions = actionsOf(key->name);
+        std::string text = label.empty() ? key->label : label;
+        if (anyRebound(input, actions)) {
+            text.clear();
+            for (size_t n = 0; n < actions.size(); ++n) {
+                if (n > 0) text += "/";
+                text += boundName(input, actions[n]);
+            }
+        }
+        out.push_back({true, text, key->glyph});
         i = close + 1;
     }
     plain += s.substr(i);
@@ -102,7 +141,7 @@ constexpr int kGlyphWidth = 10;
 int drawHint(Canvas& canvas, const Input* input, const Art* art, const std::string& text, int x, int y, Color c,
              int scale) {
     int cursor = x;
-    for (const HintPiece& piece : splitHint(text)) {
+    for (const HintPiece& piece : splitHint(text, input)) {
         if (!piece.isKey) {
             cursor += canvas.drawText(piece.text, cursor, y, c, scale);
         } else if (const Sprite* glyph = gamepadGlyph(piece, input, art)) {
@@ -118,7 +157,7 @@ int drawHint(Canvas& canvas, const Input* input, const Art* art, const std::stri
 // Width of hint text as drawHint would draw it.
 int hintWidth(const Input* input, const Art* art, const std::string& text, int scale) {
     int width = 0;
-    for (const HintPiece& piece : splitHint(text)) {
+    for (const HintPiece& piece : splitHint(text, input)) {
         if (piece.isKey && gamepadGlyph(piece, input, art) != nullptr) {
             width += kGlyphWidth * scale;
         } else {
@@ -308,6 +347,32 @@ void registerHost(va::Interp& interp, HostState& st) {
     interp.defineNative("key_down", [s](Args& a) -> va::Value {
         need(a, 1, 1, "key_down");
         return s->input->down.count(a[0].asStr()) > 0;
+    });
+    // key_bind("e", "k"): the physical key "k" now does what "e" does. The engine maps keys
+    // from this table, so every key_pressed check follows the new key.
+    interp.defineNative("key_bind", [s](Args& a) -> va::Value {
+        need(a, 2, 2, "key_bind");
+        const std::string action = a[0].asStr();
+        if (s->input->binds.count(action) == 0) {
+            throw std::runtime_error("key_bind: unknown action " + action);
+        }
+        s->input->binds[action] = a[1].asStr();
+        return va::Value();
+    });
+    // The physical key bound to an action, such as "k".
+    interp.defineNative("key_binding", [s](Args& a) -> va::Value {
+        need(a, 1, 1, "key_binding");
+        auto it = s->input->binds.find(a[0].asStr());
+        if (it == s->input->binds.end()) throw std::runtime_error("key_binding: unknown action " + a[0].asStr());
+        return it->second;
+    });
+    // The next key pressed, as a physical name, or nil. Used to choose a new key.
+    interp.defineNative("key_capture", [s](Args& a) -> va::Value {
+        need(a, 0, 0, "key_capture");
+        for (const std::string& name : s->rawInput->pressed) {
+            if (name.rfind("pad:", 0) != 0) return name;
+        }
+        return va::Value();
     });
     interp.defineNative("key_pressed", [s](Args& a) -> va::Value {
         need(a, 1, 1, "key_pressed");

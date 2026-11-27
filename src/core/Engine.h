@@ -57,7 +57,8 @@ private:
     EngineOptions options_;
     Canvas canvas_;
     Art art_;
-    Input input_;
+    Input raw_;    // what the platform reports: physical keys and gamepad names
+    Input input_;  // what scripts read: action names, mapped through input_.binds
     Audio audio_;
     HostState host_;
     va::Interp interp_;

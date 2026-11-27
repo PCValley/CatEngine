@@ -17,6 +17,32 @@ namespace pv {
 
 namespace {
 
+// Turns raw keys into action names. A physical key bound to an action gives that action. A key that
+// is an action's own default but has been moved elsewhere does nothing. Any other key (enter, f11,
+// gamepad names without the "pad:" prefix) keeps its name.
+std::unordered_set<std::string> mapKeys(const std::unordered_set<std::string>& raw,
+                                        const std::map<std::string, std::string>& binds) {
+    std::unordered_set<std::string> out;
+    for (const std::string& name : raw) {
+        if (name.rfind("pad:", 0) == 0) {
+            out.insert(name.substr(4));
+            continue;
+        }
+        bool bound = false;
+        for (const auto& [action, physical] : binds) {
+            if (physical == name) {
+                out.insert(action);
+                bound = true;
+            }
+        }
+        if (bound) continue;
+        auto moved = binds.find(name);
+        if (moved != binds.end() && moved->second != name) continue;
+        out.insert(name);
+    }
+    return out;
+}
+
 constexpr double kStep = 1.0 / 60.0;  // seconds per game update
 constexpr int kMaxStepsPerFrame = 5;  // avoid a spiral of death after a long stall
 // The game folder: --game if given, otherwise "game" next to the program (or one level up,
@@ -71,6 +97,7 @@ Engine::Engine(EngineOptions options)
     host_.canvas = &canvas_;
     host_.art = &art_;
     host_.input = &input_;
+    host_.rawInput = &raw_;
     host_.dataDir = saveDirectory();
     host_.configDir = configDirectory();
     host_.settings = &settings_;
@@ -108,12 +135,16 @@ int Engine::run() {
     auto last = std::chrono::steady_clock::now();
     double accumulator = 0;
 
-    while (platform_->poll(input_)) {
+    while (platform_->poll(raw_)) {
         const auto frameStart = std::chrono::steady_clock::now();
+        input_.padPressed = raw_.padPressed;
+        input_.padStyle = raw_.padStyle;
+        input_.down = mapKeys(raw_.down, input_.binds);
+        input_.pressed = mapKeys(raw_.pressed, input_.binds);
         // Whichever device was used last decides which buttons the hints show.
-        if (input_.padPressed) {
+        if (raw_.padPressed) {
             input_.lastPad = true;
-        } else if (!input_.pressed.empty()) {
+        } else if (!raw_.pressed.empty()) {
             input_.lastPad = false;
         }
         syncToWindow();
@@ -125,8 +156,9 @@ int Engine::run() {
         }
         accumulator += frameTime;
 
-        if (input_.pressed.count("f11")) {
+        if (raw_.pressed.count("f11")) {
             platform_->toggleFullscreen();
+            raw_.pressed.erase("f11");
             input_.pressed.erase("f11");
         }
 
@@ -139,6 +171,7 @@ int Engine::run() {
             host_.elapsed += kStep;
             callHook("update", {kStep});
             // "Pressed" means since the last update, so clear it once an update has seen it.
+            raw_.pressed.clear();
             input_.pressed.clear();
         }
         if (host_.quit) break;
