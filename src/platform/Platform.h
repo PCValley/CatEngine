@@ -1,0 +1,56 @@
+#pragma once
+
+#include <memory>
+#include <string>
+#include <unordered_set>
+
+#include "render/Canvas.h"
+
+namespace pv {
+
+// Key names are lowercase: "a".."z", "0".."9", "up", "down", "left", "right",
+// "space", "tab", "esc", "enter", "f5", "f6", "f11".
+struct Input {
+    std::unordered_set<std::string> down;     // held right now
+    std::unordered_set<std::string> pressed;  // went down since the last game update
+    bool padPressed = false;   // a gamepad button or direction went down during the last poll
+    bool lastPad = false;      // the most recent input came from a gamepad, so hints show its glyphs
+    std::string padStyle;      // "xbox" or "playstation" for the connected gamepad, empty if none
+};
+
+class Platform {
+public:
+    virtual ~Platform() = default;
+
+    // Processes pending events and updates `input`. Returns false when the program should exit.
+    virtual bool poll(Input& input) = 0;
+    // Shows the framebuffer.
+    virtual void present(const Canvas& canvas) = 0;
+    // True when every poll is exactly one game step (for reproducible headless runs).
+    virtual bool fixedStep() const { return false; }
+    // Switches the window between windowed and fullscreen. No-op where that makes no sense.
+    virtual void toggleFullscreen() {}
+    // Current size of the drawing area in pixels. The framebuffer is always this size.
+    virtual void windowSize(int& w, int& h) const = 0;
+};
+
+// Real window of windowW x windowH pixels. Returns nullptr if no display is available.
+std::unique_ptr<Platform> createX11Platform(int windowW, int windowH, bool fullscreen, const std::string& title);
+
+// Windows window. Returns nullptr if the build isn't for Windows or the window can't be made.
+std::unique_ptr<Platform> createWin32Platform(int windowW, int windowH, bool fullscreen, const std::string& title);
+
+// Wayland window. Returns nullptr if Wayland isn't available (not built in, or no display).
+std::unique_ptr<Platform> createWaylandPlatform(int windowW, int windowH, bool fullscreen, const std::string& title);
+
+// The window for this session. `backend` is "auto", "x11" or "wayland". Auto uses Wayland when
+// a Wayland display can be reached, and X11 otherwise. A forced backend that can't open falls back
+// to the other one.
+std::unique_ptr<Platform> createWindowPlatform(int windowW, int windowH, bool fullscreen, const std::string& title,
+                                               const std::string& backend);
+
+// Offscreen run for tests and screenshots. `keys` is a schedule such as "right*60,e*1":
+// each entry holds a key for N frames (N defaults to 1).
+std::unique_ptr<Platform> createHeadlessPlatform(int width, int height, int frames, const std::string& keys);
+
+}  // namespace pv

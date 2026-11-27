@@ -1,0 +1,34 @@
+#include "platform/Platform.h"
+
+#include <cstdlib>
+#include <iostream>
+
+namespace pv {
+
+// The setting decides. PCVALLEY_BACKEND (for testing) overrides it.
+std::unique_ptr<Platform> createWindowPlatform(int windowW, int windowH, bool fullscreen, const std::string& title,
+                                               const std::string& backend) {
+#ifdef _WIN32
+    // Windows has one window system, so the backend setting doesn't apply.
+    (void)backend;
+    if (auto win = createWin32Platform(windowW, windowH, fullscreen, title)) return win;
+    std::cerr << "PCValley: could not open a window.\n";
+    return nullptr;
+#else
+    const char* forced = std::getenv("PCVALLEY_BACKEND");
+    std::string choice = forced ? forced : backend;
+
+    if (choice == "x11") {
+        if (auto x11 = createX11Platform(windowW, windowH, fullscreen, title)) return x11;
+        std::cerr << "PCValley: X11 is not available, trying Wayland.\n";
+        return createWaylandPlatform(windowW, windowH, fullscreen, title);
+    }
+
+    // "auto" and "wayland": Wayland if a Wayland display can be reached right now.
+    if (auto wayland = createWaylandPlatform(windowW, windowH, fullscreen, title)) return wayland;
+    if (choice == "wayland") std::cerr << "PCValley: Wayland is not available, using X11.\n";
+    return createX11Platform(windowW, windowH, fullscreen, title);
+#endif
+}
+
+}  // namespace pv

@@ -1,0 +1,30 @@
+#pragma once
+
+#include <string>
+#include <unordered_map>
+
+#include "render/Canvas.h"
+
+namespace pv {
+
+// Procedurally generated pixel art, looked up by name from scripts.
+// Files in game/assets/sprites/ override these by name (see loadDirectory).
+class Art {
+public:
+    Art();
+
+    // Returns nullptr if no sprite has that name.
+    const Sprite* find(const std::string& name) const;
+
+    // Loads every .png in `dir` as a sprite named after its file (without extension).
+    // These replace the generated sprite with the same name. Returns how many were loaded.
+    int loadDirectory(const std::string& dir);
+
+    // Writes every sprite (generated and loaded) as an editable PNG. Returns how many were written.
+    int exportAll(const std::string& dir) const;
+
+private:
+    std::unordered_map<std::string, Sprite> sprites_;
+};
+
+}  // namespace pv

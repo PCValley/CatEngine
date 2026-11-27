@@ -1,0 +1,68 @@
+#pragma once
+
+#include <memory>
+#include <string>
+
+#include "audio/Audio.h"
+#include "platform/Platform.h"
+#include "core/Settings.h"
+#include "render/Art.h"
+#include "render/Canvas.h"
+#include "script/Host.h"
+#include "script/VaLang.h"
+
+namespace pv {
+
+struct EngineOptions {
+    std::string gameDir;               // folder with scripts/ and assets/. Empty = the game folder next to the program
+    std::string exePath;               // the program's path, used to find the game folder
+    bool headless = false;
+    int headlessFrames = 600;
+    std::string headlessKeys;          // see createHeadlessPlatform
+    std::string screenshot;            // if set, the last frame is written to this PNG on exit
+    int scale = 3;                     // window = 480x270 * scale, unless windowW/windowH are set
+    int windowW = 0;                   // 0 = derive from scale
+    int windowH = 0;
+    bool fullscreen = false;           // F11 toggles this at runtime
+    std::string exportSprites;         // if set, write every sprite as PNG here and exit
+};
+
+// Owns the window, the framebuffer and the script VM, and runs the main loop.
+//
+// Script hooks (all optional; missing ones are skipped):
+//   init()          once, after main.va loads
+//   update(dt)      fixed 60 Hz step, dt = 1/60
+//   draw()          once per rendered frame
+class Engine {
+public:
+    explicit Engine(EngineOptions options);
+    ~Engine();
+
+    // Returns the process exit code: 0 on success, 1 if a script error stopped the game.
+    int run();
+
+    // Size of the design layout. Scripts scale their art by ZOOM so the picture fills the window.
+    static constexpr int kWidth = 480;
+    static constexpr int kHeight = 270;
+
+private:
+    void callHook(const char* name, std::vector<va::Value> args);
+    // Matches the framebuffer and the script globals SCREEN_W, SCREEN_H and ZOOM to the window.
+    void syncToWindow();
+    void drawError(const std::string& message);
+    // Folder with scripts/ and assets/.
+    std::string gameRoot_;
+    Settings settings_;
+
+    EngineOptions options_;
+    Canvas canvas_;
+    Art art_;
+    Input input_;
+    Audio audio_;
+    HostState host_;
+    va::Interp interp_;
+    std::unique_ptr<Platform> platform_;
+    std::string error_;  // non-empty once a script has failed; the game freezes and shows it
+};
+
+}  // namespace pv

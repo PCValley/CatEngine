@@ -1,0 +1,416 @@
+#include "script/Host.h"
+
+#include "core/Settings.h"
+#include "render/Art.h"
+#include "audio/Audio.h"
+
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <stdexcept>
+
+namespace pv {
+
+namespace {
+
+using Args = std::vector<va::Value>;
+
+int toInt(const va::Value& v) {
+    return static_cast<int>(std::floor(v.asNum()));
+}
+
+Color toColor(const va::Value& v) {
+    return static_cast<Color>(static_cast<uint32_t>(static_cast<int64_t>(v.asNum())));
+}
+
+// Key tokens in hint text. A script writes "{E}" or "{UP/DOWN}" with an optional label after a bar,
+// as in "{DPAD_V|ВВЕРХ/ВНИЗ}". With the keyboard the token shows its key name (or the label), and
+// with a gamepad it shows that button's glyph.
+struct HintKey {
+    const char* name;     // the token name in scripts
+    const char* label;    // what the keyboard shows, unless the token gives its own
+    const char* glyph;    // the glyph for the button that does this action
+};
+
+const HintKey kHintKeys[] = {
+    {"E", "E", "e"},
+    {"ESC", "ESC", "esc"},
+    {"F5", "F5", "f5"},
+    {"Q", "Q", "q"},
+    {"R", "R", "r"},
+    {"DPAD", "ARROWS", "dpad"},
+    {"DPAD_V", "UP/DOWN", "dpad"},
+    {"DPAD_H", "LEFT/RIGHT", "dpad"},
+};
+
+// A run of hint text: either plain text, or one key token.
+struct HintPiece {
+    bool isKey = false;
+    std::string text;   // the text to draw, or the keyboard label of a key token
+    std::string glyph;  // for a key token: the glyph name, such as "e" or "dpad"
+};
+
+std::vector<HintPiece> splitHint(const std::string& s) {
+    std::vector<HintPiece> out;
+    std::string plain;
+    size_t i = 0;
+    while (i < s.size()) {
+        const size_t open = s.find('{', i);
+        const size_t close = open == std::string::npos ? std::string::npos : s.find('}', open);
+        if (close == std::string::npos) break;
+        std::string body = s.substr(open + 1, close - open - 1);
+        std::string label;
+        const size_t bar = body.find('|');
+        if (bar != std::string::npos) {
+            label = body.substr(bar + 1);
+            body = body.substr(0, bar);
+        }
+        const HintKey* key = nullptr;
+        for (const HintKey& k : kHintKeys) {
+            if (body == k.name) key = &k;
+        }
+        if (key == nullptr) {
+            // Not a key token, so the braces are ordinary text.
+            plain += s.substr(i, close + 1 - i);
+            i = close + 1;
+            continue;
+        }
+        plain += s.substr(i, open - i);
+        if (!plain.empty()) out.push_back({false, plain, ""});
+        plain.clear();
+        out.push_back({true, label.empty() ? key->label : label, key->glyph});
+        i = close + 1;
+    }
+    plain += s.substr(i);
+    if (!plain.empty()) out.push_back({false, plain, ""});
+    return out;
+}
+
+// The glyph to draw for a key token, or nullptr when the keyboard labels should be used.
+const Sprite* gamepadGlyph(const HintPiece& piece, const Input* input, const Art* art) {
+    if (input == nullptr || art == nullptr || !input->lastPad) return nullptr;
+    const std::string style = input->padStyle == "playstation" ? "ps" : "xbox";
+    return art->find("glyph_" + style + "_" + piece.glyph);
+}
+
+// Width of a glyph, in pixels at the given scale: the 9-pixel button plus one pixel of space.
+constexpr int kGlyphWidth = 10;
+
+// Draws hint text and returns its width. Key tokens become glyphs when a gamepad is in use.
+int drawHint(Canvas& canvas, const Input* input, const Art* art, const std::string& text, int x, int y, Color c,
+             int scale) {
+    int cursor = x;
+    for (const HintPiece& piece : splitHint(text)) {
+        if (!piece.isKey) {
+            cursor += canvas.drawText(piece.text, cursor, y, c, scale);
+        } else if (const Sprite* glyph = gamepadGlyph(piece, input, art)) {
+            canvas.blit(*glyph, cursor, y - scale, false, scale);
+            cursor += kGlyphWidth * scale;
+        } else {
+            cursor += canvas.drawText(piece.text, cursor, y, c, scale);
+        }
+    }
+    return cursor - x;
+}
+
+// Width of hint text as drawHint would draw it.
+int hintWidth(const Input* input, const Art* art, const std::string& text, int scale) {
+    int width = 0;
+    for (const HintPiece& piece : splitHint(text)) {
+        if (piece.isKey && gamepadGlyph(piece, input, art) != nullptr) {
+            width += kGlyphWidth * scale;
+        } else {
+            width += Canvas::textWidth(piece.text, scale);
+        }
+    }
+    return width;
+}
+
+// Rejects absolute paths and "..", so scripts can only touch files under dataDir.
+std::string safePath(const HostState& st, const std::string& name) {
+    if (name.empty() || name[0] == '/' || name.find("..") != std::string::npos) {
+        throw std::runtime_error("file path must be relative and must not contain '..': " + name);
+    }
+    return st.dataDir + "/" + name;
+}
+
+void need(const Args& a, size_t lo, size_t hi, const char* name) {
+    if (a.size() < lo || a.size() > hi) {
+        throw std::runtime_error(std::string(name) + " got " + std::to_string(a.size()) + " arguments");
+    }
+}
+
+}  // namespace
+
+void registerHost(va::Interp& interp, HostState& st) {
+    HostState* s = &st;
+
+
+    // ---- drawing
+    interp.defineNative("rgb", [](Args& a) -> va::Value {
+        need(a, 3, 3, "rgb");
+        return static_cast<double>(rgba(static_cast<uint8_t>(toInt(a[0])), static_cast<uint8_t>(toInt(a[1])),
+                                        static_cast<uint8_t>(toInt(a[2]))));
+    });
+    interp.defineNative("rgba", [](Args& a) -> va::Value {
+        need(a, 4, 4, "rgba");
+        return static_cast<double>(rgba(static_cast<uint8_t>(toInt(a[0])), static_cast<uint8_t>(toInt(a[1])),
+                                        static_cast<uint8_t>(toInt(a[2])), static_cast<uint8_t>(toInt(a[3]))));
+    });
+    interp.defineNative("clear", [s](Args& a) -> va::Value {
+        need(a, 1, 1, "clear");
+        s->canvas->clear(toColor(a[0]));
+        return va::Value();
+    });
+    interp.defineNative("fill_rect", [s](Args& a) -> va::Value {
+        need(a, 5, 5, "fill_rect");
+        s->canvas->fillRect(toInt(a[0]), toInt(a[1]), toInt(a[2]), toInt(a[3]), toColor(a[4]));
+        return va::Value();
+    });
+    interp.defineNative("stroke_rect", [s](Args& a) -> va::Value {
+        need(a, 5, 5, "stroke_rect");
+        s->canvas->strokeRect(toInt(a[0]), toInt(a[1]), toInt(a[2]), toInt(a[3]), toColor(a[4]));
+        return va::Value();
+    });
+    // draw_sprite(name, x, y [, flipX [, scale [, turns]]]). turns: quarter turns clockwise, 0 to 3.
+    interp.defineNative("draw_sprite", [s](Args& a) -> va::Value {
+        need(a, 3, 6, "draw_sprite");
+        const Sprite* sprite = s->art->find(a[0].asStr());
+        if (!sprite) throw std::runtime_error("unknown sprite '" + a[0].asStr() + "'");
+        bool flip = a.size() >= 4 && a[3].truthy();
+        int scale = a.size() >= 5 ? toInt(a[4]) : 1;
+        int turns = a.size() == 6 ? toInt(a[5]) : 0;
+        if (turns != 0) {
+            s->canvas->blitTurned(*sprite, toInt(a[1]), toInt(a[2]), turns, scale);
+        } else {
+            s->canvas->blit(*sprite, toInt(a[1]), toInt(a[2]), flip, scale);
+        }
+        return va::Value();
+    });
+    interp.defineNative("sprite_size", [s](Args& a) -> va::Value {
+        need(a, 1, 1, "sprite_size");
+        const Sprite* sprite = s->art->find(a[0].asStr());
+        if (!sprite) return va::Value();
+        auto out = std::make_shared<va::Array>();
+        out->push_back(static_cast<double>(sprite->w));
+        out->push_back(static_cast<double>(sprite->h));
+        return out;
+    });
+    interp.defineNative("draw_text", [s](Args& a) -> va::Value {
+        need(a, 4, 5, "draw_text");
+        int scale = a.size() == 5 ? toInt(a[4]) : 1;
+        int w = drawHint(*s->canvas, s->input, s->art, a[0].toString(), toInt(a[1]), toInt(a[2]), toColor(a[3]),
+                         scale);
+        return static_cast<double>(w);
+    });
+    interp.defineNative("text_width", [s](Args& a) -> va::Value {
+        need(a, 1, 2, "text_width");
+        int scale = a.size() == 2 ? toInt(a[1]) : 1;
+        return static_cast<double>(hintWidth(s->input, s->art, a[0].toString(), scale));
+    });
+
+    // "windows" or "linux": the game's own menus can hide options that only one platform has.
+    interp.defineNative("platform_name", [](Args& a) -> va::Value {
+        need(a, 0, 0, "platform_name");
+#ifdef _WIN32
+        return std::string("windows");
+#else
+        return std::string("linux");
+#endif
+    });
+
+    // ---- sound
+    // sfx_define(name, tones): tones is a list of [wave, f0, f1, duration, volume] or
+    // [wave, f0, f1, duration, volume, delay]. wave is 0 square, 1 triangle, 2 noise.
+    interp.defineNative("sfx_define", [s](Args& a) -> va::Value {
+        need(a, 2, 2, "sfx_define");
+        std::vector<Tone> tones;
+        for (const va::Value& row : *a[1].asArr()) {
+            auto r = *row.asArr();
+            if (r.size() < 5) throw std::runtime_error("sfx_define: a tone needs at least 5 numbers");
+            // The tone's fields: wave, f0, f1, duration, volume, delay, vibrato speed, vibrato depth,
+            // breath, formant.
+            Tone t{};
+            t.wave = static_cast<Wave>(static_cast<int>(r[0].asNum()));
+            t.f0 = r[1].asNum();
+            t.f1 = r[2].asNum();
+            t.dur = r[3].asNum();
+            t.vol = r[4].asNum();
+            t.delay = r.size() > 5 ? r[5].asNum() : 0.0;
+            // Optional voice details: vibrato speed and depth, breath, and a formant (vowel) centre.
+            t.vibRate = r.size() > 6 ? r[6].asNum() : 0.0;
+            t.vibDepth = r.size() > 7 ? r[7].asNum() : 0.0;
+            t.breath = r.size() > 8 ? r[8].asNum() : 0.0;
+            t.formant = r.size() > 9 ? r[9].asNum() : 0.0;
+            tones.push_back(t);
+        }
+        if (s->audio) s->audio->defineSound(a[0].asStr(), tones);
+        return va::Value();
+    });
+    interp.defineNative("sfx_play", [s](Args& a) -> va::Value {
+        need(a, 1, 1, "sfx_play");
+        if (s->audio) s->audio->playSound(a[0].asStr());
+        return va::Value();
+    });
+    // music_define(name, bpm, voices): each voice is [wave, volume, steps], where steps is a list
+    // of note names such as "C4" or "-" for a rest.
+    interp.defineNative("music_define", [s](Args& a) -> va::Value {
+        need(a, 3, 3, "music_define");
+        Track track{};
+        track.bpm = a[1].asNum();
+        for (const va::Value& row : *a[2].asArr()) {
+            auto r = *row.asArr();
+            if (r.size() != 3) throw std::runtime_error("music_define: a voice needs wave, volume and steps");
+            Voice v{};
+            v.wave = static_cast<Wave>(static_cast<int>(r[0].asNum()));
+            v.vol = r[1].asNum();
+            for (const va::Value& step : *r[2].asArr()) v.steps.push_back(step.asStr());
+            track.voices.push_back(v);
+        }
+        if (s->audio) s->audio->defineTrack(a[0].asStr(), track);
+        return va::Value();
+    });
+    interp.defineNative("music_play", [s](Args& a) -> va::Value {
+        need(a, 1, 1, "music_play");
+        if (s->audio) s->audio->playTrack(a[0].asStr());
+        return va::Value();
+    });
+    // audio_set(music, sound): turns the music and the sound effects on or off.
+    interp.defineNative("audio_set", [s](Args& a) -> va::Value {
+        need(a, 2, 2, "audio_set");
+        if (s->audio) {
+            s->audio->setMusicOn(a[0].truthy());
+            s->audio->setSoundOn(a[1].truthy());
+        }
+        return va::Value();
+    });
+    interp.defineNative("audio_active", [s](Args& a) -> va::Value {
+        need(a, 0, 0, "audio_active");
+        return s->audio != nullptr && s->audio->active();
+    });
+
+    // font_large(): true while the large font is in use.
+    interp.defineNative("font_large", [](Args& a) -> va::Value {
+        need(a, 0, 0, "font_large");
+        return Canvas::largeFont();
+    });
+
+    // font_set("classic" or "large"): the font used for all text from now on.
+    interp.defineNative("font_set", [](Args& a) -> va::Value {
+        need(a, 1, 1, "font_set");
+        Canvas::setLargeFont(a[0].asStr() == "large");
+        return va::Value();
+    });
+
+    // ---- input
+    interp.defineNative("key_down", [s](Args& a) -> va::Value {
+        need(a, 1, 1, "key_down");
+        return s->input->down.count(a[0].asStr()) > 0;
+    });
+    interp.defineNative("key_pressed", [s](Args& a) -> va::Value {
+        need(a, 1, 1, "key_pressed");
+        return s->input->pressed.count(a[0].asStr()) > 0;
+    });
+
+    // ---- randomness and time
+    interp.defineNative("random_int", [s](Args& a) -> va::Value {
+        need(a, 2, 2, "random_int");
+        int lo = toInt(a[0]);
+        int hi = toInt(a[1]);
+        if (hi < lo) throw std::runtime_error("random_int needs lo <= hi");
+        std::uniform_int_distribution<int> dist(lo, hi);
+        return static_cast<double>(dist(s->rng));
+    });
+    interp.defineNative("random", [s](Args& a) -> va::Value {
+        need(a, 0, 0, "random");
+        std::uniform_real_distribution<double> dist(0.0, 1.0);
+        return dist(s->rng);
+    });
+    interp.defineNative("time_now", [s](Args& a) -> va::Value {
+        need(a, 0, 0, "time_now");
+        return s->elapsed;
+    });
+    interp.defineNative("quit", [s](Args& a) -> va::Value {
+        need(a, 0, 0, "quit");
+        s->quit = true;
+        return va::Value();
+    });
+
+    // ---- files (only inside the data directory)
+    interp.defineNative("read_file", [s](Args& a) -> va::Value {
+        need(a, 1, 1, "read_file");
+        std::ifstream in(safePath(*s, a[0].asStr()));
+        if (!in) return va::Value();
+        std::stringstream ss;
+        ss << in.rdbuf();
+        return ss.str();
+    });
+    interp.defineNative("write_file", [s](Args& a) -> va::Value {
+        need(a, 2, 2, "write_file");
+        std::ofstream out(safePath(*s, a[0].asStr()), std::ios::trunc);
+        if (!out) return false;
+        out << a[1].asStr();
+        return static_cast<bool>(out);
+    });
+    // Names of the .txt save files in the save folder, newest first.
+    interp.defineNative("list_saves", [s](Args& a) -> va::Value {
+        need(a, 0, 0, "list_saves");
+        std::vector<std::pair<std::filesystem::file_time_type, std::string>> saves;
+        std::error_code ec;
+        for (const auto& entry : std::filesystem::directory_iterator(s->dataDir, ec)) {
+            if (entry.is_regular_file() && entry.path().extension() == ".txt") {
+                saves.emplace_back(entry.last_write_time(), entry.path().filename().string());
+            }
+        }
+        std::sort(saves.begin(), saves.end(), [](const auto& x, const auto& y) {
+            if (x.first != y.first) return x.first > y.first;
+            return x.second < y.second;
+        });
+        auto out = std::make_shared<va::Array>();
+        for (const auto& save : saves) out->push_back(save.second);
+        return out;
+    });
+    // Deletes one save file from the save folder. Returns false if it couldn't be removed.
+    interp.defineNative("delete_save", [s](Args& a) -> va::Value {
+        need(a, 1, 1, "delete_save");
+        std::string name = a[0].asStr();
+        if (name.empty() || name.find('/') != std::string::npos || name.find("..") != std::string::npos) {
+            return false;
+        }
+        std::error_code ec;
+        return std::filesystem::remove(s->dataDir + "/" + name, ec);
+    });
+    // ---- settings (in the config folder, not the save folder)
+    interp.defineNative("setting_get", [s](Args& a) -> va::Value {
+        need(a, 2, 2, "setting_get");
+        return s->settings->get(a[0].asStr(), a[1].asStr());
+    });
+    interp.defineNative("setting_set", [s](Args& a) -> va::Value {
+        need(a, 2, 2, "setting_set");
+        s->settings->set(a[0].asStr(), a[1].asStr());
+        return va::Value();
+    });
+    interp.defineNative("settings_save", [s](Args& a) -> va::Value {
+        need(a, 0, 0, "settings_save");
+        return s->settings->save();
+    });
+    // True until the player has picked a language on first launch.
+    interp.defineNative("first_launch_pending", [s](Args& a) -> va::Value {
+        need(a, 0, 0, "first_launch_pending");
+        return !std::filesystem::exists(s->configDir + "/firstLaunchDone");
+    });
+    interp.defineNative("mark_first_launch_done", [s](Args& a) -> va::Value {
+        need(a, 0, 0, "mark_first_launch_done");
+        std::ofstream marker(s->configDir + "/firstLaunchDone", std::ios::trunc);
+        return static_cast<bool>(marker);
+    });
+
+    interp.defineNative("file_exists", [s](Args& a) -> va::Value {
+        need(a, 1, 1, "file_exists");
+        return static_cast<bool>(std::ifstream(safePath(*s, a[0].asStr())));
+    });
+}
+
+}  // namespace pv
