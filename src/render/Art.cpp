@@ -619,6 +619,33 @@ Art::Art() {
         const bool cross = (x >= 7 && x < 10) || (y >= 6 && y < 9);
         return cross ? rgba(254, 204, 0) : rgba(0, 106, 167);
     });
+    // Flags for the new languages, 24x16 each.
+    sprites_["flag_lv"] = makeSprite(24, 16, [](int, int y) {
+        if (y < 6 || y >= 10) return rgba(158, 48, 57);
+        return rgba(255, 255, 255);
+    });
+    sprites_["flag_lt"] = makeSprite(24, 16, [](int, int y) {
+        if (y < 5) return rgba(253, 185, 19);
+        if (y < 11) return rgba(0, 106, 68);
+        return rgba(193, 39, 45);
+    });
+    sprites_["flag_pl"] = makeSprite(24, 16, [](int, int y) {
+        if (y < 8) return rgba(255, 255, 255);
+        return rgba(220, 20, 60);
+    });
+    sprites_["flag_uk"] = makeSprite(24, 16, [](int, int y) {
+        if (y < 8) return rgba(0, 91, 187);
+        return rgba(255, 213, 0);
+    });
+    // Belarusian flag: red over green, with a white band and red ornament at the hoist.
+    sprites_["flag_be"] = makeSprite(24, 16, [](int x, int y) {
+        if (x < 3) {
+            if ((x + y) % 4 == 0) return rgba(207, 16, 26);
+            return rgba(255, 255, 255);
+        }
+        if (y < 11) return rgba(207, 16, 26);
+        return rgba(0, 153, 79);
+    });
     // Estonian flag: blue, black and white stripes.
     sprites_["flag_et"] = makeSprite(24, 16, [](int, int y) {
         if (y < 6) return rgba(0, 114, 206);
