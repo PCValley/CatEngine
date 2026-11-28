@@ -10,7 +10,7 @@
 #include <vector>
 
 // VaLang: a small dynamically typed scripting language used for all game logic.
-// See docs/VALANG.md for the language reference.
+// See engine/docs/VALANG.md for the language reference.
 namespace va {
 
 struct Value;

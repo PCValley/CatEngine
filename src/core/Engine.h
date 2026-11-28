@@ -49,6 +49,18 @@ private:
     void callHook(const char* name, std::vector<va::Value> args);
     // Matches the framebuffer and the script globals SCREEN_W, SCREEN_H and ZOOM to the window.
     void syncToWindow();
+    // Draws one frame of the loading screen. Returns false when the window was closed.
+    bool splashFrame(double progress, const std::string& status);
+    // The start-up sequence in a window: the PCValley logo, the loading screen if the game is still
+    // booting, then the CatEngine logo with its sound. Returns false when the window was closed.
+    bool startUp();
+    // Reads the keys pressed during the start-up screens. F11 toggles fullscreen. Any other key returns true,
+    // so it can skip a logo. The keys are then cleared, so they do not reach the game.
+    bool introKeyPressed();
+    // Loads the game scripts and runs their init hook.
+    void boot();
+    void drawPcValleyLogo();
+    void drawCatEngineLogo();
     void drawError(const std::string& message);
     // Folder with scripts/ and assets/.
     std::string gameRoot_;

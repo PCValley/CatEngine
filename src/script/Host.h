@@ -28,7 +28,7 @@ struct HostState {
     bool quit = false;
 };
 
-// Exposes engine primitives to VaLang as global functions. See docs/VALANG.md (Host API).
+// Exposes engine primitives to VaLang as global functions. See engine/docs/VALANG.md (Host API).
 void registerHost(va::Interp& interp, HostState& state);
 
 }  // namespace pv

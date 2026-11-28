@@ -338,53 +338,72 @@ Art::Art() {
         bool mortar = (y % 4) == 0 || ((y / 4) % 2 == 0 ? x % 8 == 0 : (x + 4) % 8 == 0);
         return mortar ? rgba(180, 176, 168) : rgba(168, 84, 64);
     });
-    // Roof pieces, seen from above. A roof is a 6x3 block of these (see maps.va):
-    //   row 1: left end, upper slope x4, right end
-    //   row 2: left end, ridge x4,       right end
-    //   row 3: left end, lower slope x4, right end
-    // The ends are triangles, so together the pieces form a pitched roof.
+    // Roofs are two rows of tiles that make one continuous roof, seen from the front at a slant:
+    //   row 1 (the back slope):  l  u x4  n     the top edge is the outer eave
+    //   row 2 (the front slope): L  v x4  N     the bottom edge is the front edge (fascia)
+    // Light falls across the whole roof, so the two rows read as one surface, not two copies. The outer
+    // corners get smaller as they turn away: the top corners drop at the top edge, and the bottom corners
+    // shrink their front edge. The area beside a top corner, outside the roof, is drawn as grass.
     const Color roofRed = rgba(176, 70, 56);
     const Color roofDark = rgba(92, 34, 30);
-    const Color roofRidge = rgba(214, 120, 96);
-    // Shingles: rows 4 pixels high, every other row shifted half a shingle, and one tone per shingle
-    // (not per pixel), so each slope reads as neat rows of tiles.
-    auto slope = [=](int x, int y, uint32_t seed, int lift) {
-        if (y % 4 == 0) return shade(roofRed, lift - 12);  // course seam
+    // Shingle rows: a dark seam every 4 pixels, and a tiny tone change per shingle for texture. The rows are
+    // 16 pixels, a multiple of 4, so the seams carry across the join.
+    auto shingles = [](int x, int y, uint32_t seed) {
+        int v = 0;
+        if (y % 4 == 0) v -= 7;
         const int row = y / 4;
-        if ((x + (row % 2) * 4) % 8 == 0) return shade(roofRed, lift - 6);  // shingle seam
         const int col = (x + (row % 2) * 4) / 8;
-        const int tone = static_cast<int>(hash2(col, row, seed) % 3) * 3 - 3;
-        return shade(roofRed, lift + tone);
+        if ((x + (row % 2) * 4) % 8 == 0) v -= 3;
+        v += static_cast<int>(hash2(col, row, seed) % 3) - 1;
+        return v;
     };
+    // The front edge: a vertical face in shadow, with a board line every 4 pixels.
+    auto front = [=](int x, int y) {
+        int lift = -32 - (y - 11) * 3;
+        if (x % 4 == 0) lift -= 8;
+        return shade(roofRed, lift);
+    };
+    // The light across the roof, from the outer eave (height 0) to the front edge (height 31).
+    auto slopeLift = [](int height) { return 14 - (height * 20) / 31; };
+    // Back slope: the outer eave catches the light, and the surface falls off toward the ridge.
     sprites_["roof_mid_top"] = makeSprite(16, 16, [=](int x, int y) {
-        if (y == 15) return roofDark;  // seam where the slope meets the ridge
-        return slope(x, y, 21, 6);     // the upper slope catches the light
+        if (y == 0) return shade(roofRed, 18);   // lit eave edge
+        return shade(roofRed, slopeLift(y) + shingles(x, y, 21));
     });
+    // Front slope: the same light carries on, down to the front edge at the bottom.
     sprites_["roof_mid_bottom"] = makeSprite(16, 16, [=](int x, int y) {
-        if (y == 0) return roofDark;   // seam where the slope meets the ridge
-        return slope(x, y, 22, -8);
+        if (y >= 11) return front(x, y);
+        return shade(roofRed, slopeLift(16 + y) + shingles(x, y, 22));
     });
-    // The ridge is a dark cap with a light line along its middle.
-    sprites_["roof_ridge"] = makeSprite(16, 16, [=](int, int y) {
-        if (y == 0 || y == 15) return roofDark;
-        if (y == 7 || y == 8) return roofRidge;
-        return shade(roofDark, 10);
-    });
-    // Hip ends: each tile is a full piece of roof, split by a dark hip line from the corners to the middle.
-    // The triangle is the lit face, and the corners are the darker face beside it.
+    // Top-left corner: the outer top edge drops by up to 4 pixels, and the lit side is on the left.
     sprites_["roof_left_end"] = makeSprite(16, 16, [=](int x, int y) {
-        const double half = (15 - x) / 2.0;
-        const double d = std::fabs(y - 7.5);
-        if (d > half) return shade(roofRed, -26);
-        if (d > half - 1.0) return roofDark;
-        return shade(roofRed, 8 - x / 2 + (y % 4 == 0 ? -18 : 0));
+        const int top = 4 - (x * 4) / 15;
+        if (y < top) return grassBase;
+        if (y == top) return roofDark;
+        if (x == 0) return shade(roofRed, -30);  // outer edge
+        return shade(roofRed, slopeLift(y) + 4 - (x * 12) / 15 + (y % 4 == 0 ? -7 : 0));
     });
+    // Top-right corner: the same, but the far side is in shadow.
     sprites_["roof_right_end"] = makeSprite(16, 16, [=](int x, int y) {
-        const double half = x / 2.0;
-        const double d = std::fabs(y - 7.5);
-        if (d > half) return shade(roofRed, -26);
-        if (d > half - 1.0) return roofDark;
-        return shade(roofRed, -8 + x / 3 + (y % 4 == 0 ? -18 : 0));
+        const int top = 4 - ((15 - x) * 4) / 15;
+        if (y < top) return grassBase;
+        if (y == top) return roofDark;
+        if (x == 15) return shade(roofRed, -34);  // outer edge
+        return shade(roofRed, slopeLift(y) - 6 - (x * 12) / 15 + (y % 4 == 0 ? -7 : 0));
+    });
+    // Bottom-left corner: the front edge shrinks to 1 pixel at the outside.
+    sprites_["roof_left_end_low"] = makeSprite(16, 16, [=](int x, int y) {
+        const int depth = 1 + (x * 4) / 15;
+        if (y >= 16 - depth) return front(x, y);
+        if (x == 0) return shade(roofRed, -30);  // outer edge
+        return shade(roofRed, slopeLift(16 + y) + 4 - (x * 12) / 15 + (y % 4 == 0 ? -7 : 0));
+    });
+    // Bottom-right corner, mirrored.
+    sprites_["roof_right_end_low"] = makeSprite(16, 16, [=](int x, int y) {
+        const int depth = 1 + ((15 - x) * 4) / 15;
+        if (y >= 16 - depth) return front(x, y);
+        if (x == 15) return shade(roofRed, -34);
+        return shade(roofRed, slopeLift(16 + y) - 6 - (x * 12) / 15 + (y % 4 == 0 ? -7 : 0));
     });
     // Placeholder server rack: a dark cabinet with a column of status lights.
     sprites_["server_rack"] = makeSprite(16, 16, [](int x, int y) {

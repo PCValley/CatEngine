@@ -1,6 +1,8 @@
 #include "core/Engine.h"
 
 #include <algorithm>
+#include <atomic>
+#include <cmath>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -11,6 +13,7 @@
 
 #include "core/Settings.h"
 #include "core/Version.h"
+#include "render/EngineLogo.h"
 #include "render/Png.h"
 
 namespace pv {
@@ -69,6 +72,10 @@ std::string saveDirectory() {
 #endif
 }
 
+// How long each logo of the start-up sequence stays on screen, in seconds.
+constexpr double kPcValleyLogoSeconds = 2.0;
+constexpr double kCatEngineLogoSeconds = 2.4;
+
 // Whole-number scale for art and text: the largest that still fits the 480x270 design size.
 int zoomFor(int w, int h) {
     return std::max(1, std::min(w / Engine::kWidth, h / Engine::kHeight));
@@ -91,9 +98,6 @@ Engine::Engine(EngineOptions options)
 
     gameRoot_ = findGameFolder(options_.exePath, options_.gameDir);
 
-    // Real art: any PNG in the game's sprite folder replaces the generated sprite with that name.
-    art_.loadDirectory(gameRoot_ + "/assets/sprites");
-
     host_.canvas = &canvas_;
     host_.art = &art_;
     host_.input = &input_;
@@ -107,12 +111,150 @@ Engine::Engine(EngineOptions options)
     // Scripts read these: VERSION for the title screen, DEV_BUILD for the debug line.
     interp_.setGlobal("VERSION", va::Value(std::string(kVersion)));
     interp_.setGlobal("DEV_BUILD", va::Value(kDevBuild));
+    // Settings > About shows these.
+    interp_.setGlobal("GAME_VERSION", va::Value(std::string(kVersion)));
+    interp_.setGlobal("GAME_BUILD", va::Value(std::string(kGameBuild)));
+    interp_.setGlobal("ENGINE_VERSION", va::Value(std::string(kEngineVersion)));
+    interp_.setGlobal("ENGINE_BUILD", va::Value(std::string(kEngineBuild)));
+    interp_.setGlobal("BUILD_DATE", va::Value(std::string(kBuildDate)));
     syncToWindow();
 }
 
 Engine::~Engine() = default;
 
+bool Engine::splashFrame(double progress, const std::string& status) {
+    auto rgb = [](uint8_t r, uint8_t g, uint8_t b) { return rgba(r, g, b, 255); };
+    if (!platform_->poll(raw_)) return false;
+    // Keys pressed on the start-up screen are not game input.
+    introKeyPressed();
+    syncToWindow();
+    const int w = canvas_.width();
+    const int h = canvas_.height();
+    const int z = zoomFor(w, h);
+    canvas_.clear(rgba(14, 16, 28));
+    const std::string name = "CATENGINE";
+    canvas_.drawText(name, (w - Canvas::textWidth(name, 3 * z)) / 2, h * 2 / 5, rgb(255, 220, 120), 3 * z);
+    const std::string game = "PCVALLEY";
+    canvas_.drawText(game, (w - Canvas::textWidth(game, z)) / 2, h * 2 / 5 + 28 * z, rgb(200, 200, 215), z);
+    canvas_.drawText(status, (w - Canvas::textWidth(status, z)) / 2, h * 3 / 5, rgb(150, 150, 170), z);
+    const int barW = w / 3;
+    const int barX = (w - barW) / 2;
+    const int barY = h * 3 / 5 + 14 * z;
+    canvas_.fillRect(barX, barY, barW, 5 * z, rgb(40, 44, 60));
+    canvas_.fillRect(barX, barY, static_cast<int>(barW * std::clamp(progress, 0.0, 1.0)), 5 * z, rgb(255, 220, 120));
+    platform_->present(canvas_);
+    return true;
+}
+
+void Engine::boot() {
+    try {
+        interp_.loadFile(gameRoot_ + "/scripts/main.va");
+    } catch (const std::exception& e) {
+        error_ = e.what();
+        std::cerr << error_ << "\n";
+    }
+    callHook("init", {});
+}
+
+void Engine::drawPcValleyLogo() {
+    syncToWindow();
+    const int w = canvas_.width();
+    const int h = canvas_.height();
+    const int z = zoomFor(w, h);
+    auto rgb = [](uint8_t r, uint8_t g, uint8_t b) { return rgba(r, g, b, 255); };
+    canvas_.clear(rgb(0, 0, 0));
+    const std::string title = "PC VALLEY";
+    const int tw = Canvas::textWidth(title, 3 * z);
+    canvas_.drawText(title, (w - tw) / 2, h / 2 - 14 * z, rgb(255, 220, 120), 3 * z);
+    canvas_.fillRect((w - tw) / 2, h / 2 + 12 * z, tw, 2 * z, rgb(255, 220, 120));
+    platform_->present(canvas_);
+}
+
+void Engine::drawCatEngineLogo() {
+    syncToWindow();
+    // The logo is a square drawn at the design height, then scaled up to the window, as the game scene is.
+    const int side = kHeight;
+    Canvas logo(side, side);
+    drawEngineLogo(logo, art_);
+    const int w = canvas_.width();
+    const int h = canvas_.height();
+    const int z = zoomFor(w, h);
+    Sprite frame;
+    frame.w = side;
+    frame.h = side;
+    frame.pixels = logo.pixels();
+    canvas_.clear(rgba(0, 0, 0, 255));
+    canvas_.blit(frame, (w - side * z) / 2, (h - side * z) / 2, false, z);
+    platform_->present(canvas_);
+}
+
+// The start-up sequence. The game boots on a background thread while the PCValley logo plays. Once the
+// logo is done, the loading screen shows only if the game still needs time. Then the CatEngine logo plays
+// with its sound. A key press skips a logo.
+bool Engine::introKeyPressed() {
+    if (raw_.pressed.count("f11")) platform_->toggleFullscreen();
+    bool other = false;
+    for (const std::string& key : raw_.pressed) {
+        if (key != "f11") other = true;
+    }
+    raw_.pressed.clear();
+    raw_.down.clear();
+    return other;
+}
+
+bool Engine::startUp() {
+    std::atomic<bool> booted{false};
+    std::thread loader([this, &booted] {
+        boot();
+        booted = true;
+    });
+    // The loader must finish before this returns, however it returns.
+    struct Join {
+        std::thread& t;
+        ~Join() {
+            if (t.joinable()) t.join();
+        }
+    } join{loader};
+
+    const auto start = std::chrono::steady_clock::now();
+    auto elapsed = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(); };
+    auto wait = [] { std::this_thread::sleep_for(std::chrono::milliseconds(16)); };
+
+    // 1. The PCValley logo. It is drawn every frame, so it follows the window when it changes size.
+    bool skip = false;
+    while (elapsed() < kPcValleyLogoSeconds && !skip) {
+        if (!platform_->poll(raw_)) return false;
+        skip = introKeyPressed();
+        drawPcValleyLogo();
+        wait();
+    }
+
+    // 2. The loading screen, only while the game is still booting.
+    const auto loadStart = std::chrono::steady_clock::now();
+    while (!booted) {
+        const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - loadStart).count();
+        if (!splashFrame(std::fmod(t, 1.0), "LOADING")) return false;
+        wait();
+    }
+    join.t.join();
+
+    // 3. The CatEngine logo, with its sound.
+    callHook("intro_sound", {});
+    const auto engineStart = std::chrono::steady_clock::now();
+    skip = false;
+    while (!skip && std::chrono::duration<double>(std::chrono::steady_clock::now() - engineStart).count() <
+                        kCatEngineLogoSeconds) {
+        if (!platform_->poll(raw_)) return false;
+        skip = introKeyPressed();
+        drawCatEngineLogo();
+        wait();
+    }
+    return true;
+}
+
 int Engine::run() {
+    // Real art: any PNG in the game's sprite folder replaces the generated sprite with that name.
+    art_.loadDirectory(gameRoot_ + "/assets/sprites");
     if (!options_.exportSprites.empty()) {
         int written = art_.exportAll(options_.exportSprites);
         std::cout << "wrote " << written << " sprites to " << options_.exportSprites << "\n";
@@ -123,13 +265,12 @@ int Engine::run() {
         return 1;
     }
 
-    try {
-        interp_.loadFile(gameRoot_ + "/scripts/main.va");
-    } catch (const std::exception& e) {
-        error_ = e.what();
-        std::cerr << error_ << "\n";
+    if (options_.headless) {
+        // Tests and screenshots boot at once, with no start-up sequence.
+        boot();
+    } else if (!startUp()) {
+        return 0;
     }
-    callHook("init", {});
 
     const bool fixed = platform_->fixedStep();
     auto last = std::chrono::steady_clock::now();
