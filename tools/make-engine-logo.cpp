@@ -1,7 +1,7 @@
 // Writes docs/engine-logo.png: the square CatEngine logo drawn by the engine itself, at 4x.
 //
 // Build and run from the project root (the render sources are the engine's own):
-//   g++ -std=c++17 -O1 -Iengine/src engine/tools/make-engine-logo.cpp engine/src/render/*.cpp -o /tmp/make-engine-logo
+//   g++ -std=c++17 -O1 -Isrc tools/make-engine-logo.cpp src/render/*.cpp -o /tmp/make-engine-logo
 //   /tmp/make-engine-logo docs/engine-logo.png
 // Art needs the procedural sprites only, so no game folder is read.
 #include <cstdio>

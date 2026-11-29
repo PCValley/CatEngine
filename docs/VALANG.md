@@ -1,7 +1,7 @@
 # VaLang reference
 
 VaLang is the scripting language PCValley's game logic is written in. It is dynamically
-typed, has C-like syntax, and is interpreted by the engine in `engine/src/script/`.
+typed, has C-like syntax, and is interpreted by the engine in `src/script/`.
 
 ## Values
 
@@ -72,7 +72,7 @@ Assignment targets: a name, `arr[i]` or `map.key` / `map["key"]`.
 
 ## Host API (engine functions)
 
-Defined in `engine/src/script/Host.cpp`. Colors are packed numbers from `rgb`/`rgba`.
+Defined in `src/script/Host.cpp`. Colors are packed numbers from `rgb`/`rgba`.
 
 - Drawing: `clear(color)`, `fill_rect(x, y, w, h, color)`, `stroke_rect(x, y, w, h, color)`,
   `draw_sprite(name, x, y [, flipX])`, `sprite_size(name)`,
