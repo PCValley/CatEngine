@@ -6,11 +6,13 @@ settings, and VaLang, a small scripting language that holds the game's logic. Th
 scripts and assets. The engine is C++.
 
 This guide covers how to build a new game on it, and what in the engine still belongs to PCValley
-and needs changing first. The scripting language is described in [VALANG.md](VALANG.md).
+and needs changing first. File paths in this guide are relative to the root of this repository, unless
+they start with `engine/`, which is the folder a game puts this repository in. The scripting language is described in [VALANG.md](VALANG.md).
 
 ## 1. Put the engine next to your game
 
-Copy the `engine/` folder into your project, or add it as a git submodule. Your project's
+Put this repository in a folder called `engine/` in your project, by copying it or adding it as a git
+submodule. Your project's
 `CMakeLists.txt` then looks like this:
 
 ```cmake
@@ -34,12 +36,12 @@ target_compile_definitions(catengine PUBLIC
     PV_BUILD_DATE="2026-01-01")
 ```
 
-`engine/src/main.cpp` is the launcher: it reads the command-line options and runs `pv::Engine`. Copy
+`src/main.cpp` is the launcher: it reads the command-line options and runs `pv::Engine`. Copy
 it into your project, rename it if you like, and change the usage text. You can also write your own
 `main()` that fills in `pv::EngineOptions` and calls `pv::Engine(options).run()`.
 
-The engine's own version and build number come from `engine/CMakeLists.txt`. The build number is
-the number of commits that touched the `engine/` folder. Your game's build number comes from your
+The engine's own version and build number come from `CMakeLists.txt`. The build number is the number
+of commits in the engine's repository. Your game's build number comes from your
 own repository, as the PCValley CMake file does for `game/`.
 
 For a developer build with a debug line on screen, pass `PV_DEV_BUILD=1` to `catengine` as well.
@@ -87,7 +89,7 @@ The full language and host reference is in [VALANG.md](VALANG.md). The common ca
 - **Other:** `random`, `random_int`, `time_now`, `platform_name`, `quit`.
 
 Sprites are looked up by name. The engine has built-in procedural sprites in
-`engine/src/render/Art.cpp`. Any PNG in `game/assets/sprites/` with the same name replaces the
+`src/render/Art.cpp`. Any PNG in `game/assets/sprites/` with the same name replaces the
 built-in one. To make your own sprites, add PNG files, or add a generator in `Art.cpp`.
 
 ## 4. Test it without a window
@@ -108,19 +110,19 @@ ship a different game:
 
 | Where | What it says | What to do |
 |---|---|---|
-| `engine/src/core/Engine.cpp` (`run`, `drawPcValleyLogo`, `startUp`) | The start-up sequence shows a "PC VALLEY" logo, then the loading screen, then the CatEngine logo | Change the text, or remove the PCValley logo |
-| `engine/src/core/Engine.cpp` (`splashFrame`) | The loading screen prints "PCVALLEY" under the CatEngine name | Change the text |
-| `engine/src/core/Engine.cpp` (window title) | The window title is `PCValley <version>` | Change it to your game's name |
-| `engine/src/main.cpp` | Usage and `--version` text say `pcvalley` and `PCValley` | Change them |
-| `engine/src/core/CrashTrace.cpp` | Crash message says "PCValley crashed" | Change it |
-| `engine/src/platform/Platform.cpp` | Messages say "PCValley", and the `PCVALLEY_BACKEND` variable forces a backend for testing | Rename if you like |
-| `engine/src/platform/Win32.cpp` | The window class is `PCValleyWindow` | Rename it |
-| `engine/src/core/Settings.cpp`, `engine/src/core/Engine.cpp` | Settings and saves live in `~/.pcvalley/` (Linux and macOS) | Change the folder name |
-| `engine/src/render/Art.cpp` (`marsSprite`) | The built-in art includes Mars, the valley's cat. Nothing in the engine uses him now | Move him to your game's assets, or delete `marsSprite` |
+| `src/core/Engine.cpp` (`run`, `drawPcValleyLogo`, `startUp`) | The start-up sequence shows a "PC VALLEY" logo, then the loading screen, then the CatEngine logo | Change the text, or remove the PCValley logo |
+| `src/core/Engine.cpp` (`splashFrame`) | The loading screen prints "PCVALLEY" under the CatEngine name | Change the text |
+| `src/core/Engine.cpp` (window title) | The window title is `PCValley <version>` | Change it to your game's name |
+| `src/main.cpp` | Usage and `--version` text say `pcvalley` and `PCValley` | Change them |
+| `src/core/CrashTrace.cpp` | Crash message says "PCValley crashed" | Change it |
+| `src/platform/Platform.cpp` | Messages say "PCValley", and the `PCVALLEY_BACKEND` variable forces a backend for testing | Rename if you like |
+| `src/platform/Win32.cpp` | The window class is `PCValleyWindow` | Rename it |
+| `src/core/Settings.cpp`, `src/core/Engine.cpp` | Settings and saves live in `~/.pcvalley/` (Linux and macOS) | Change the folder name |
+| `src/render/Art.cpp` (`marsSprite`) | The built-in art includes Mars, the valley's cat. Nothing in the engine uses him now | Move him to your game's assets, or delete `marsSprite` |
 
-The CatEngine logo uses the engine's own black and white cat, `engine_cat`, built into `engine/src/render/Art.cpp`,
-so it doesn't depend on any game's art. The logo, `engine/docs/engine-logo.png`, is made by
-`engine/tools/make-engine-logo.cpp`, which draws the same picture the start-up sequence shows. To change the cat, edit
+The CatEngine logo uses the engine's own black and white cat, `engine_cat`, built into `src/render/Art.cpp`,
+so it doesn't depend on any game's art. The logo, `docs/engine-logo.png`, is made by
+`tools/make-engine-logo.cpp`, which draws the same picture the start-up sequence shows. To change the cat, edit
 `engineCatSprite()` in `Art.cpp`, or put an `engine_cat.png` in your game's `assets/sprites/` folder to replace it.
 
 ## 6. Licence
