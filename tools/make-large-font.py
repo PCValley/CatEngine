@@ -23,6 +23,13 @@ THRESHOLD = 0.40
 CODEPOINTS = (list(range(0x20, 0x7F)) + list(range(0xA1, 0x100)) + list(range(0x100, 0x180))
               + list(range(0x400, 0x460)))
 
+# Letters the font can't draw legibly at 8 x 11 cells: the three stems of Ш and Щ are closer together than a
+# cell, so each cell is mostly ink and the letter reads as a solid block. These are drawn by hand instead.
+LARGE_OVERRIDES = {
+    0x0428: ["........", "........", "........", "##.##.##", "##.##.##", "##.##.##", "##.##.##", "##.##.##", "##.##.##", "########", "........"],
+    0x0429: ["........", "........", "........", "##.##.##", "##.##.##", "##.##.##", "##.##.##", "##.##.##", "##.##.##", "#######.", "......#."],
+}
+
 OUTPUTS = {
     # name: (file, cell width, cell height, rows the capitals fill, baseline row)
     "large": ("LargeFont.inc", 8, 11, 7, 9),
@@ -78,6 +85,8 @@ def main():
         rows_by_cp = []
         for cp in CODEPOINTS:
             rows = render_glyph(chr(cp), font, cell_w, cell_h, cap_rows, baseline_row)
+            if name == "large" and cp in LARGE_OVERRIDES and rows is not None:
+                rows = LARGE_OVERRIDES[cp]
             if rows is not None:
                 rows_by_cp.append((cp, rows))
         path = os.path.join(out_dir, file_name)

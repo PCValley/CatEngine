@@ -116,10 +116,12 @@ ship a different game:
 | `engine/src/platform/Platform.cpp` | Messages say "PCValley", and the `PCVALLEY_BACKEND` variable forces a backend for testing | Rename if you like |
 | `engine/src/platform/Win32.cpp` | The window class is `PCValleyWindow` | Rename it |
 | `engine/src/core/Settings.cpp`, `engine/src/core/Engine.cpp` | Settings and saves live in `~/.pcvalley/` (Linux and macOS) | Change the folder name |
-| `engine/src/render/Art.cpp` (`marsSprite`) and `engine/src/render/EngineLogo.cpp` | The built-in art includes Mars, the valley's cat, and the CatEngine logo uses his sprite | Replace the sprite, or draw a different logo in `EngineLogo.cpp` |
+| `engine/src/render/Art.cpp` (`marsSprite`) | The built-in art includes Mars, the valley's cat. Nothing in the engine uses him now | Move him to your game's assets, or delete `marsSprite` |
 
-The engine's own logo, `engine/docs/engine-logo.png`, is made by
-`engine/tools/make-engine-logo.cpp`, which draws the same picture the start-up sequence shows.
+The CatEngine logo uses the engine's own black and white cat, `engine_cat`, built into `engine/src/render/Art.cpp`,
+so it doesn't depend on any game's art. The logo, `engine/docs/engine-logo.png`, is made by
+`engine/tools/make-engine-logo.cpp`, which draws the same picture the start-up sequence shows. To change the cat, edit
+`engineCatSprite()` in `Art.cpp`, or put an `engine_cat.png` in your game's `assets/sprites/` folder to replace it.
 
 ## 6. Licence
 

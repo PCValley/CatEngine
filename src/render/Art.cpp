@@ -123,14 +123,16 @@ Color usFlagPixel(int x, int y) {
 }
 
 // The poses Mars is drawn in.
-enum class MarsPose { Walk1, Walk2, Sleep, Rub, Idle };
+// Round is Mars after too much food: the same cat, with a round body.
+enum class MarsPose { Walk1, Walk2, Sleep, Rub, Idle, Round };
 
 // Mars, the cat: a brown tabby with a white muzzle and chest, drawn from the reference photos.
 Sprite marsSprite(MarsPose pose) {
     const bool curled = pose == MarsPose::Sleep;
     const bool sitting = pose == MarsPose::Idle;
+    const bool round = pose == MarsPose::Round;
     const int w = 16;
-    const int h = curled ? 9 : 12;
+    const int h = curled ? 9 : (round ? 16 : 12);
     const Color fur = rgba(176, 128, 78);
     const Color stripe = rgba(88, 58, 34);
     const Color light = rgba(236, 226, 210);
@@ -142,6 +144,11 @@ Sprite marsSprite(MarsPose pose) {
     auto inside = [&](int x, int y) -> bool {
         const double px = x + 0.5;
         const double py = y + 0.5;
+        if (round) {
+            // The body is a circle, sixteen pixels across.
+            const double dx = (px - 8.0) / 7.6, dy = (py - 8.0) / 7.6;
+            return dx * dx + dy * dy <= 1.0;
+        }
         if (curled) {
             const double bx = (px - 7.0) / 6.5, by = (py - 5.5) / 2.8;
             const double hx = (px - 13.2) / 2.4, hy = (py - 4.6) / 2.4;
@@ -172,6 +179,13 @@ Sprite marsSprite(MarsPose pose) {
         if (!filled(x, y)) return static_cast<Color>(0);
         const bool edge = !filled(x - 1, y) || !filled(x + 1, y) || !filled(x, y - 1) || !filled(x, y + 1);
         if (edge) return outline;
+        if (round) {
+            // The same face as the standing pose, moved to the middle of the round body.
+            if ((x == 5 || x == 10) && y == 7) return eye;
+            if ((x == 7 || x == 8) && y == 9) return nose;
+            if (x >= 5 && x <= 10 && y >= 9 && y <= 12) return light;  // muzzle and chest
+            return ((x + y / 2) % 3 == 0) ? stripe : fur;
+        }
         if (curled) {
             if (x <= 13 && y == 4 && x >= 11) return outline;  // closed eye
             if (x >= 12 && y >= 6 && y < h - 1) return light;   // muzzle and chest
@@ -191,6 +205,56 @@ Sprite marsSprite(MarsPose pose) {
         if (x >= 13 && y >= 6) return light;                   // white muzzle
         if (x >= 9 && y >= 7 && y <= 9) return light;          // white chest
         return ((x + y / 2) % 3 == 0) ? stripe : fur;
+    });
+}
+
+// The engine's own cat, sitting and facing the viewer: solid black with a white chest, muzzle and paws, and
+// green eyes. It is a generic cat, not a character from any game, so a game built on the engine can use it as
+// it is. The left half is drawn here and mirrored; a thin grey rim is added round the shape, so the black
+// silhouette shows on a black background.
+Sprite engineCatSprite() {
+    // k black fur, w white, g eye, p nose, '.' empty. Each row is the left half; the right half mirrors it.
+    static const char* const kLeft[14] = {
+        "..k....",
+        "..kk...",
+        "..kkkkk",
+        ".kkkkkk",
+        ".kkgkkk",
+        ".kkkkww",
+        ".kkkwwp",
+        "..wwwww",
+        "..kwwww",
+        ".kkwwww",
+        ".kkkwww",
+        "kkkkwww",
+        "kkkkkww",
+        "kkwwwww",
+    };
+    const int w = 16;
+    const int h = 16;
+    const Color black = rgba(30, 30, 34);
+    const Color white = rgba(238, 238, 236);
+    const Color eye = rgba(190, 230, 150);
+    const Color nose = rgba(230, 150, 160);
+    const Color rim = rgba(120, 120, 130);
+    // The body is 14 by 14, placed one cell in from the top-left so the rim fits around it.
+    auto cell = [&](int x, int y) -> char {
+        const int ix = x - 1, iy = y - 1;
+        if (ix < 0 || iy < 0 || ix >= 14 || iy >= 14) return '.';
+        const int col = ix < 7 ? ix : 13 - ix;
+        return kLeft[iy][col];
+    };
+    auto filled = [&](int x, int y) { return x >= 0 && y >= 0 && x < w && y < h && cell(x, y) != '.'; };
+    return makeSprite(w, h, [&](int x, int y) -> Color {
+        switch (cell(x, y)) {
+            case 'k': return black;
+            case 'w': return white;
+            case 'g': return eye;
+            case 'p': return nose;
+            default: break;
+        }
+        const bool edge = filled(x - 1, y) || filled(x + 1, y) || filled(x, y - 1) || filled(x, y + 1);
+        return edge ? rim : static_cast<Color>(0);
     });
 }
 
@@ -296,6 +360,70 @@ Sprite playerShadow() {
 }
 
 // Little 12x12 item icons for the shop UI.
+// The part icons, drawn as the parts look on a table, 12 by 12 pixels.
+
+// A CPU: a square chip with gold pins on each side and a metal lid with a notched corner.
+Sprite cpuIcon() {
+    const Color ink = rgba(18, 18, 22);
+    const Color body = rgba(44, 48, 58);
+    const Color lid = rgba(196, 200, 210);
+    const Color lidHi = rgba(236, 238, 244);
+    const Color gold = rgba(226, 182, 70);
+    return makeSprite(12, 12, [=](int x, int y) {
+        const bool pinSide = (x == 0 || x == 11) && y >= 2 && y <= 9 && y % 2 == 0;
+        const bool pinTop = (y == 0 || y == 11) && x >= 2 && x <= 9 && x % 2 == 0;
+        if (pinSide || pinTop) return gold;
+        if (x < 1 || x > 10 || y < 1 || y > 10) return static_cast<Color>(0);
+        if (x == 1 || x == 10 || y == 1 || y == 10) return ink;
+        if (x >= 3 && x <= 8 && y >= 3 && y <= 8) {
+            if (x == 3 && y == 3) return body;   // the notch marks pin one
+            if (x == 3 || y == 3) return lidHi;  // light on the top and left edges of the lid
+            return lid;
+        }
+        return body;
+    });
+}
+
+// A graphics card: a green board with two fans, a metal bracket on the right and gold contacts underneath.
+Sprite gpuIcon() {
+    const Color board = rgba(38, 112, 58);
+    const Color fan = rgba(24, 24, 28);
+    const Color blade = rgba(84, 84, 92);
+    const Color hub = rgba(170, 170, 180);
+    const Color bracket = rgba(190, 190, 200);
+    const Color gold = rgba(226, 182, 70);
+    return makeSprite(12, 12, [=](int x, int y) {
+        if (x == 11 && y >= 1 && y <= 10) return bracket;
+        if (y == 10 && x >= 1 && x <= 9 && x % 2 == 1) return gold;
+        if (y < 2 || y > 9 || x > 10) return static_cast<Color>(0);
+        for (int cx : {3, 8}) {
+            const double dx = x - cx, dy = y - 5.5;
+            const double d2 = dx * dx + dy * dy;
+            if (d2 <= 0.8) return hub;
+            if (d2 <= 6.0) return ((x + y) % 2 == 0) ? blade : fan;
+        }
+        return board;
+    });
+}
+
+// A memory stick: a blue board with four black chips and gold fingers along the bottom edge.
+Sprite ramIcon() {
+    const Color board = rgba(34, 68, 140);
+    const Color edge = rgba(22, 44, 96);
+    const Color chip = rgba(20, 20, 24);
+    const Color chipHi = rgba(70, 70, 80);
+    const Color gold = rgba(226, 182, 70);
+    return makeSprite(12, 12, [=](int x, int y) {
+        if (x < 1 || x > 10) return static_cast<Color>(0);
+        if (y >= 9) return (x % 2 == 1) ? gold : edge;
+        const bool chipX = (x >= 2 && x <= 4) || (x >= 6 && x <= 8);
+        const bool chipY = (y >= 2 && y <= 4) || (y >= 6 && y <= 7);
+        if (chipX && chipY) return (x == 2 || x == 6) && (y == 2 || y == 6) ? chipHi : chip;
+        if (x == 1 || x == 10) return edge;
+        return board;
+    });
+}
+
 Sprite icon(Color body, Color accent) {
     Sprite s = makeSprite(12, 12, [](int, int) { return static_cast<Color>(0); });
     fill(s, 1, 1, 10, 10, body);
@@ -615,6 +743,8 @@ Art::Art() {
     sprites_["mars_sleep"] = marsSprite(MarsPose::Sleep);
     sprites_["mars_rub"] = marsSprite(MarsPose::Rub);
     sprites_["mars_idle"] = marsSprite(MarsPose::Idle);
+    sprites_["engine_cat"] = engineCatSprite();
+    sprites_["mars_fat"] = marsSprite(MarsPose::Round);
     sprites_["catbed"] = catBedSprite();
 
     // Language flags for the language screens. 24x16 each. The English flag shows the UK and the US
@@ -696,9 +826,9 @@ Art::Art() {
     });
 
     // Item icons for the shop UI.
-    sprites_["icon_cpu"] = icon(rgba(60, 60, 70), rgba(220, 180, 60));
-    sprites_["icon_gpu"] = icon(rgba(40, 90, 60), rgba(120, 220, 120));
-    sprites_["icon_ram"] = icon(rgba(40, 60, 120), rgba(230, 230, 230));
+    sprites_["icon_cpu"] = cpuIcon();
+    sprites_["icon_gpu"] = gpuIcon();
+    sprites_["icon_ram"] = ramIcon();
     sprites_["icon_board"] = icon(rgba(40, 110, 60), rgba(230, 180, 60));
     sprites_["icon_psu"] = icon(rgba(70, 70, 70), rgba(220, 60, 60));
     sprites_["icon_case"] = icon(rgba(90, 90, 100), rgba(60, 200, 220));
