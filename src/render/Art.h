@@ -1,5 +1,6 @@
 #pragma once
 
+#include <set>
 #include <string>
 #include <unordered_map>
 
@@ -13,7 +14,8 @@ class Art {
 public:
     Art();
 
-    // Returns nullptr if no sprite has that name.
+    // The sprite with that name. A name with no sprite gets the built-in placeholder (a magenta and black
+    // checkerboard) and a warning, once per name, so the game keeps running with a visible gap.
     const Sprite* find(const std::string& name) const;
 
     // Loads every .png in `dir` as a sprite named after its file (without extension).
@@ -25,6 +27,8 @@ public:
 
 private:
     std::unordered_map<std::string, Sprite> sprites_;
+    Sprite placeholder_;
+    mutable std::set<std::string> reported_;  // names already warned about
 };
 
 }  // namespace pv

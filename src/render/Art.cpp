@@ -1,3 +1,4 @@
+#include <iostream>
 #include "render/Art.h"
 
 #include <algorithm>
@@ -435,6 +436,10 @@ Sprite icon(Color body, Color accent) {
 }  // namespace
 
 Art::Art() {
+    // The stand-in for a missing sprite: a magenta and black checkerboard, easy to spot on screen.
+    placeholder_ = makeSprite(16, 16, [](int x, int y) {
+        return ((x / 4 + y / 4) % 2 == 0) ? rgba(255, 0, 255) : rgba(0, 0, 0);
+    });
     const Color grassBase = rgba(96, 168, 72);
     const Color dirtBase = rgba(140, 96, 60);
     const Color woodBase = rgba(158, 110, 66);
@@ -677,10 +682,21 @@ Art::Art() {
     // The secret room (secret.va): a dug-up square of dirt, the cave floor and walls, and the three objects
     // on the long table. The objects are 16x16 with a transparent background, drawn over the table.
     {
-        Sprite dug = noisy(16, 16, rgba(112, 76, 48), 30, 8);
-        disc(dug, 8, 8, 6, rgba(72, 48, 30));
-        disc(dug, 8, 8, 4, rgba(30, 20, 14));
-        sprites_["dirt_dug"] = dug;
+        // A hole in the grass: a dark pit, a ring of dug earth around it, and a ragged outer edge that fades
+        // into the grass, so the hole blends in.
+        sprites_["dirt_dug"] = makeSprite(16, 16, [=](int x, int y) {
+            const int dx = x - 8;
+            const int dy = y - 8;
+            const int d2 = dx * dx + dy * dy;
+            const int jitter = static_cast<int>(hash2(x, y, 41) % 9) - 4;
+            const int near = d2 + jitter * 2;
+            const int grassShade = static_cast<int>(hash2(x, y, 40) % 13) - 6;
+            if (near < 5) return rgba(28, 20, 14);
+            if (near < 13) return shade(rgba(64, 44, 28), grassShade);
+            if (near < 24) return shade(rgba(112, 78, 50), grassShade);
+            if (near < 34 && (hash2(x, y, 42) % 3) != 0) return shade(rgba(112, 78, 50), grassShade - 10);
+            return shade(grassBase, grassShade);
+        });
     }
     sprites_["cave_floor"] = noisy(16, 16, rgba(74, 68, 78), 31, 6);
     {
@@ -704,12 +720,15 @@ Art::Art() {
         sprites_["companion_cube"] = cube;
     }
     {
+        // Wheatley from Portal 2: a gold sphere, with a dark visor for a face and two light eyes.
         Sprite wheatley = makeSprite(16, 16, [](int, int) { return rgba(0, 0, 0, 0); });
-        disc(wheatley, 8, 8, 6, rgba(230, 196, 70));
-        fill(wheatley, 5, 6, 6, 3, rgba(40, 44, 56));
-        fill(wheatley, 6, 7, 1, 1, rgba(120, 220, 255));
-        fill(wheatley, 9, 7, 1, 1, rgba(120, 220, 255));
-        fill(wheatley, 6, 10, 4, 1, rgba(60, 60, 70));
+        disc(wheatley, 8, 8, 7, rgba(150, 108, 34));
+        disc(wheatley, 8, 8, 6, rgba(236, 190, 70));
+        disc(wheatley, 6, 6, 2, rgba(255, 238, 170));
+        fill(wheatley, 4, 5, 9, 6, rgba(34, 38, 50));
+        fill(wheatley, 5, 6, 2, 2, rgba(200, 236, 255));
+        fill(wheatley, 9, 6, 2, 2, rgba(200, 236, 255));
+        fill(wheatley, 6, 9, 4, 1, rgba(120, 200, 230));
         outline(wheatley, kDark);
         sprites_["wheatley"] = wheatley;
     }
@@ -888,7 +907,11 @@ Art::Art() {
 
 const Sprite* Art::find(const std::string& name) const {
     auto it = sprites_.find(name);
-    return it == sprites_.end() ? nullptr : &it->second;
+    if (it != sprites_.end()) return &it->second;
+    if (reported_.insert(name).second) {
+        std::cerr << "warning: no sprite named '" << name << "'; drawing the placeholder\n";
+    }
+    return &placeholder_;
 }
 
 int Art::loadDirectory(const std::string& dir) {
@@ -901,6 +924,9 @@ int Art::loadDirectory(const std::string& dir) {
         if (readPng(entry.path().string(), sprite)) {
             sprites_[entry.path().stem().string()] = std::move(sprite);
             ++loaded;
+        } else {
+            // A damaged or unreadable file: the generated sprite with that name (if any) stays in use.
+            std::cerr << "warning: could not read " << entry.path().string() << "\n";
         }
     }
     return loaded;
