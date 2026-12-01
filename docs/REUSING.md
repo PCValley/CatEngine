@@ -1,7 +1,7 @@
 # Reusing CatEngine in another game
 
-CatEngine is a small 2D engine: a window (X11, Wayland or Win32), a 480x270 software canvas that is
-scaled to the window, pixel-art sprites, a chiptune synth, keyboard and gamepad input, saves and
+CatEngine is a small 2D engine: a window (X11, Wayland, Win32 or Cocoa), a 480x270 software canvas that is
+scaled to the window, pixel-art sprites, a chiptune synth (PulseAudio, wave output or Core Audio), keyboard and gamepad input, saves and
 settings, and VaLang, a small scripting language that holds the game's logic. The game lives in
 scripts and assets. The engine is C++.
 
