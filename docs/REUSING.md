@@ -87,6 +87,13 @@ The full language and host reference is in [VALANG.md](VALANG.md). The common ca
 - **Settings and saves:** `setting_get`, `setting_set`, `settings_save`, `read_file`, `write_file`,
   `file_exists`, `list_saves`, `delete_save`.
 - **Other:** `random`, `random_int`, `time_now`, `platform_name`, `quit`.
+- **Achievements:** the engine counts and unlocks them, and the game gives the names, icons and
+  screens. `ach_define(id, counter, need)` once at start-up, then `ach_set` and `ach_add` as things
+  happen. Call `ach_check()` each update: it returns the ids unlocked by that call, so you can show
+  a banner. `ach_has`, `ach_get` and `ach_count` read them back. Put `ach_unlocked_text()` and
+  `ach_counters_text()` in your save file, and load them with `ach_load_unlocked` and
+  `ach_load_counters`. Call `ach_reset()` before loading a save and when a new game starts, so
+  each save keeps its own achievements.
 
 Sprites are looked up by name. The engine has built-in procedural sprites in
 `src/render/Art.cpp`. Any PNG in `game/assets/sprites/` with the same name replaces the

@@ -34,6 +34,7 @@ endif()
 find_program(WAYLAND_SCANNER wayland-scanner)
 
 add_library(catengine STATIC
+    src/core/Achievements.cpp
     src/core/CrashTrace.cpp
     src/core/Settings.cpp
     src/core/Engine.cpp

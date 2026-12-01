@@ -20,7 +20,7 @@ struct Input {
     // Action name -> the physical key that triggers it. Every action starts on its own name.
     std::map<std::string, std::string> binds = {
         {"up", "up"},   {"down", "down"}, {"left", "left"},   {"right", "right"}, {"e", "e"},
-        {"esc", "esc"}, {"f5", "f5"},     {"q", "q"},         {"r", "r"},
+        {"esc", "esc"}, {"f5", "f5"},     {"q", "q"},         {"r", "r"},     {"l", "l"},
     };
     bool padPressed = false;   // a gamepad button or direction went down during the last poll
     bool lastPad = false;      // the most recent input came from a gamepad, so hints show its glyphs

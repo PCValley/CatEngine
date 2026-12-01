@@ -69,6 +69,7 @@ void Gamepad::open() {
                 case BTN_X: keys_[i] = "r"; break;
                 case BTN_Y: keys_[i] = "f5"; break;
                 case BTN_TL: keys_[i] = "q"; break;
+                case BTN_TR: keys_[i] = "l"; break;
                 case BTN_START: keys_[i] = "esc"; break;
                 default: break;
             }
@@ -182,6 +183,7 @@ void Gamepad::pollXInput(Input& input) {
     if (b & XINPUT_GAMEPAD_X) now.push_back("r");
     if (b & XINPUT_GAMEPAD_Y) now.push_back("f5");
     if (b & XINPUT_GAMEPAD_LEFT_SHOULDER) now.push_back("q");
+    if (b & XINPUT_GAMEPAD_RIGHT_SHOULDER) now.push_back("l");
     // The left stick and the D-pad both drive the four directions. The stick's up is positive.
     if (pad.sThumbLX < -kDeadzone || (b & XINPUT_GAMEPAD_DPAD_LEFT)) now.push_back("left");
     if (pad.sThumbLX > kDeadzone || (b & XINPUT_GAMEPAD_DPAD_RIGHT)) now.push_back("right");

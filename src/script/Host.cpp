@@ -419,6 +419,65 @@ void registerHost(va::Interp& interp, HostState& st) {
         out << a[1].asStr();
         return static_cast<bool>(out);
     });
+    // ---- achievements (core/Achievements.h). The game defines them and sets the counters; the engine
+    // unlocks them and keeps the save text.
+    interp.defineNative("ach_define", [s](Args& a) -> va::Value {
+        need(a, 3, 3, "ach_define");
+        s->achievements.define(a[0].asStr(), a[1].asStr(), a[2].asNum());
+        return va::Value();
+    });
+    interp.defineNative("ach_set", [s](Args& a) -> va::Value {
+        need(a, 2, 2, "ach_set");
+        s->achievements.set(a[0].asStr(), a[1].asNum());
+        return va::Value();
+    });
+    interp.defineNative("ach_add", [s](Args& a) -> va::Value {
+        need(a, 2, 2, "ach_add");
+        s->achievements.add(a[0].asStr(), a[1].asNum());
+        return va::Value();
+    });
+    interp.defineNative("ach_get", [s](Args& a) -> va::Value {
+        need(a, 1, 1, "ach_get");
+        return s->achievements.get(a[0].asStr());
+    });
+    interp.defineNative("ach_has", [s](Args& a) -> va::Value {
+        need(a, 1, 1, "ach_has");
+        return s->achievements.has(a[0].asStr());
+    });
+    interp.defineNative("ach_count", [s](Args& a) -> va::Value {
+        need(a, 0, 0, "ach_count");
+        return static_cast<double>(s->achievements.unlockedCount());
+    });
+    // Unlocks what has reached its number. Returns the ids unlocked by this call, as an array.
+    interp.defineNative("ach_check", [s](Args& a) -> va::Value {
+        need(a, 0, 0, "ach_check");
+        auto out = std::make_shared<va::Array>();
+        for (const std::string& id : s->achievements.check()) out->push_back(id);
+        return out;
+    });
+    interp.defineNative("ach_reset", [s](Args& a) -> va::Value {
+        need(a, 0, 0, "ach_reset");
+        s->achievements.reset();
+        return va::Value();
+    });
+    interp.defineNative("ach_unlocked_text", [s](Args& a) -> va::Value {
+        need(a, 0, 0, "ach_unlocked_text");
+        return s->achievements.unlockedText();
+    });
+    interp.defineNative("ach_counters_text", [s](Args& a) -> va::Value {
+        need(a, 0, 0, "ach_counters_text");
+        return s->achievements.countersText();
+    });
+    interp.defineNative("ach_load_unlocked", [s](Args& a) -> va::Value {
+        need(a, 1, 1, "ach_load_unlocked");
+        s->achievements.loadUnlocked(a[0].asStr());
+        return va::Value();
+    });
+    interp.defineNative("ach_load_counters", [s](Args& a) -> va::Value {
+        need(a, 1, 1, "ach_load_counters");
+        s->achievements.loadCounters(a[0].asStr());
+        return va::Value();
+    });
     // Names of the .txt save files in the save folder, newest first.
     interp.defineNative("list_saves", [s](Args& a) -> va::Value {
         need(a, 0, 0, "list_saves");

@@ -674,6 +674,56 @@ Art::Art() {
     }
 
     // Characters.
+    // The secret room (secret.va): a dug-up square of dirt, the cave floor and walls, and the three objects
+    // on the long table. The objects are 16x16 with a transparent background, drawn over the table.
+    {
+        Sprite dug = noisy(16, 16, rgba(112, 76, 48), 30, 8);
+        disc(dug, 8, 8, 6, rgba(72, 48, 30));
+        disc(dug, 8, 8, 4, rgba(30, 20, 14));
+        sprites_["dirt_dug"] = dug;
+    }
+    sprites_["cave_floor"] = noisy(16, 16, rgba(74, 68, 78), 31, 6);
+    {
+        Sprite wall = noisy(16, 16, rgba(40, 36, 44), 32, 6);
+        fill(wall, 0, 5, 16, 1, shade(rgba(40, 36, 44), 14));
+        fill(wall, 0, 11, 16, 1, shade(rgba(40, 36, 44), 14));
+        sprites_["cave_wall"] = wall;
+    }
+    {
+        Sprite cube = makeSprite(16, 16, [](int, int) { return rgba(0, 0, 0, 0); });
+        fill(cube, 3, 3, 10, 10, rgba(214, 220, 226));
+        fill(cube, 3, 3, 10, 2, rgba(240, 244, 248));
+        fill(cube, 3, 11, 10, 2, rgba(150, 158, 168));
+        // The heart on its face.
+        fill(cube, 6, 6, 1, 1, rgba(230, 90, 140));
+        fill(cube, 9, 6, 1, 1, rgba(230, 90, 140));
+        fill(cube, 5, 7, 6, 2, rgba(230, 90, 140));
+        fill(cube, 6, 9, 4, 1, rgba(230, 90, 140));
+        fill(cube, 7, 10, 2, 1, rgba(230, 90, 140));
+        outline(cube, kDark);
+        sprites_["companion_cube"] = cube;
+    }
+    {
+        Sprite wheatley = makeSprite(16, 16, [](int, int) { return rgba(0, 0, 0, 0); });
+        disc(wheatley, 8, 8, 6, rgba(230, 196, 70));
+        fill(wheatley, 5, 6, 6, 3, rgba(40, 44, 56));
+        fill(wheatley, 6, 7, 1, 1, rgba(120, 220, 255));
+        fill(wheatley, 9, 7, 1, 1, rgba(120, 220, 255));
+        fill(wheatley, 6, 10, 4, 1, rgba(60, 60, 70));
+        outline(wheatley, kDark);
+        sprites_["wheatley"] = wheatley;
+    }
+    {
+        Sprite cake = makeSprite(16, 16, [](int, int) { return rgba(0, 0, 0, 0); });
+        fill(cake, 1, 14, 14, 1, rgba(200, 200, 210));
+        fill(cake, 2, 9, 12, 5, rgba(150, 92, 52));
+        fill(cake, 2, 8, 12, 2, rgba(245, 240, 236));
+        fill(cake, 3, 10, 1, 2, rgba(245, 240, 236));
+        fill(cake, 9, 10, 1, 2, rgba(245, 240, 236));
+        fill(cake, 7, 6, 2, 2, rgba(220, 40, 50));
+        outline(cake, kDark);
+        sprites_["portal_cake"] = cake;
+    }
     sprites_["player"] = playerFront(rgba(230, 90, 60), rgba(70, 40, 24), rgba(50, 60, 110));
     sprites_["player_shadow"] = playerShadow();
     sprites_["customer_a"] = person(rgba(90, 170, 110), rgba(230, 200, 90), rgba(60, 60, 60));
