@@ -8,10 +8,16 @@ namespace pv {
 // The setting decides. PCVALLEY_BACKEND (for testing) overrides it.
 std::unique_ptr<Platform> createWindowPlatform(int windowW, int windowH, bool fullscreen, const std::string& title,
                                                const std::string& backend) {
-#ifdef _WIN32
+#if defined(_WIN32)
     // Windows has one window system, so the backend setting doesn't apply.
     (void)backend;
     if (auto win = createWin32Platform(windowW, windowH, fullscreen, title)) return win;
+    std::cerr << "PCValley: could not open a window.\n";
+    return nullptr;
+#elif defined(__APPLE__)
+    // macOS has one window system, so the backend setting doesn't apply.
+    (void)backend;
+    if (auto cocoa = createCocoaPlatform(windowW, windowH, fullscreen, title)) return cocoa;
     std::cerr << "PCValley: could not open a window.\n";
     return nullptr;
 #else

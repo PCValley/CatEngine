@@ -49,6 +49,9 @@ std::unique_ptr<Platform> createX11Platform(int windowW, int windowH, bool fulls
 // Windows window. Returns nullptr if the build isn't for Windows or the window can't be made.
 std::unique_ptr<Platform> createWin32Platform(int windowW, int windowH, bool fullscreen, const std::string& title);
 
+// macOS window (Cocoa). Returns nullptr if the build isn't for macOS or the window can't be made.
+std::unique_ptr<Platform> createCocoaPlatform(int windowW, int windowH, bool fullscreen, const std::string& title);
+
 // Wayland window. Returns nullptr if Wayland isn't available (not built in, or no display).
 std::unique_ptr<Platform> createWaylandPlatform(int windowW, int windowH, bool fullscreen, const std::string& title);
 

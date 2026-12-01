@@ -9,6 +9,8 @@
 #include <pulse/simple.h>
 #elif defined(_WIN32)
 #include <windows.h>
+#elif defined(__APPLE__)
+#include <AudioToolbox/AudioToolbox.h>
 #endif
 
 namespace pv {
@@ -131,6 +133,67 @@ private:
 
 std::unique_ptr<AudioOutput> openPlatformOutput(RenderFn render) {
     auto out = std::make_unique<WaveOutput>(std::move(render));
+    if (!out->valid()) return nullptr;
+    return out;
+}
+
+#elif defined(__APPLE__)
+
+// Plays through Core Audio's queue API, which is part of macOS.
+class CoreAudioOutput : public AudioOutput {
+public:
+    explicit CoreAudioOutput(RenderFn render) : render_(std::move(render)) {
+        AudioStreamBasicDescription format{};
+        format.mSampleRate = kRate;
+        format.mFormatID = kAudioFormatLinearPCM;
+        format.mFormatFlags = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked;
+        format.mChannelsPerFrame = 2;
+        format.mBitsPerChannel = 16;
+        format.mBytesPerFrame = 4;
+        format.mBytesPerPacket = 4;
+        format.mFramesPerPacket = 1;
+        if (AudioQueueNewOutput(&format, &CoreAudioOutput::fill, this, nullptr, nullptr, 0, &queue_) != noErr) {
+            queue_ = nullptr;
+            return;
+        }
+        for (int i = 0; i < kBuffers; ++i) {
+            if (AudioQueueAllocateBuffer(queue_, kFrames * 4, &buffers_[i]) != noErr) {
+                AudioQueueDispose(queue_, true);
+                queue_ = nullptr;
+                return;
+            }
+            buffers_[i]->mAudioDataByteSize = kFrames * 4;
+            fill(this, queue_, buffers_[i]);  // the first buffers are filled before the queue starts
+        }
+        if (AudioQueueStart(queue_, nullptr) != noErr) {
+            AudioQueueDispose(queue_, true);
+            queue_ = nullptr;
+        }
+    }
+
+    bool valid() const { return queue_ != nullptr; }
+
+    ~CoreAudioOutput() override {
+        if (queue_) AudioQueueDispose(queue_, true);  // stops the queue and waits for the callback to finish
+    }
+
+private:
+    static constexpr int kBuffers = 4;
+
+    // Called by Core Audio on its own thread whenever a buffer has played: fill it and send it back.
+    static void fill(void* user, AudioQueueRef queue, AudioQueueBufferRef buffer) {
+        auto* self = static_cast<CoreAudioOutput*>(user);
+        self->render_(static_cast<int16_t*>(buffer->mAudioData), kFrames);
+        AudioQueueEnqueueBuffer(queue, buffer, 0, nullptr);
+    }
+
+    RenderFn render_;
+    AudioQueueRef queue_ = nullptr;
+    AudioQueueBufferRef buffers_[kBuffers] = {};
+};
+
+std::unique_ptr<AudioOutput> openPlatformOutput(RenderFn render) {
+    auto out = std::make_unique<CoreAudioOutput>(std::move(render));
     if (!out->valid()) return nullptr;
     return out;
 }
