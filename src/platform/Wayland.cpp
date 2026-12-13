@@ -10,6 +10,7 @@
 #include <cstring>
 #include <vector>
 
+#include <linux/input-event-codes.h>
 #include <wayland-client.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 #include <xkbcommon/xkbcommon.h>
@@ -43,6 +44,15 @@ std::string keyName(xkb_keysym_t sym) {
     }
     return "";
 }
+
+// The pointer. A Wayland window has to supply its own, so this is a small arrow: "#" is black, "." is white.
+constexpr int kCursorW = 12;
+constexpr int kCursorH = 17;
+const char* const kCursor[kCursorH] = {
+    "#           ", "##          ", "#.#         ", "#..#        ", "#...#       ", "#....#      ",
+    "#.....#     ", "#......#    ", "#.......#   ", "#........#  ", "#.........# ", "#......#####",
+    "#...#..#    ", "#..# #..#   ", "#.#  #..#   ", "##    #..#  ", "       ##   ",
+};
 
 class WaylandPlatform : public Platform {
 public:
@@ -85,6 +95,9 @@ public:
         if (xdgSurface_) xdg_surface_destroy(xdgSurface_);
         if (surface_) wl_surface_destroy(surface_);
         if (keyboard_) wl_keyboard_destroy(keyboard_);
+        if (pointer_) wl_pointer_destroy(pointer_);
+        if (cursorSurface_) wl_surface_destroy(cursorSurface_);
+        if (cursorBuffer_) wl_buffer_destroy(cursorBuffer_);
         if (seat_) wl_seat_destroy(seat_);
         if (wmBase_) xdg_wm_base_destroy(wmBase_);
         if (shm_) wl_shm_destroy(shm_);
@@ -100,6 +113,7 @@ public:
 
     bool poll(Input& input) override {
         input_ = &input;
+        if (input.mouse.wanted) listenToPointer();
         pumpEvents();
         gamepad_.poll(input);
         // A new window size takes effect before the next frame is drawn.
@@ -155,11 +169,65 @@ private:
         wl_display_dispatch_pending(display_);
     }
 
+    // Starts listening to the mouse, if there is one. Nothing happens if it is listening already.
+    void listenToPointer() {
+        if (pointer_ || !hasPointer_ || !seat_) return;
+        makeCursor();
+        static const wl_pointer_listener kListener = [] {
+            wl_pointer_listener l{};  // events from newer protocol versions than the seat's are never sent
+            l.enter = onPointerEnter;
+            l.leave = onPointerLeave;
+            l.motion = onPointerMotion;
+            l.button = onPointerButton;
+            l.axis = onPointerAxis;
+            l.frame = onPointerFrame;
+            l.axis_source = [](void*, wl_pointer*, uint32_t) {};
+            l.axis_stop = [](void*, wl_pointer*, uint32_t, uint32_t) {};
+            l.axis_discrete = onPointerAxisDiscrete;
+            return l;
+        }();
+        pointer_ = wl_seat_get_pointer(seat_);
+        wl_pointer_add_listener(pointer_, &kListener, this);
+    }
+
+    void makeCursor() {
+        if (cursorSurface_) return;
+        constexpr size_t bytes = kCursorW * kCursorH * 4;
+        const int fd = memfd_create("catengine-cursor", MFD_CLOEXEC);
+        if (fd < 0) return;
+        void* mem = ftruncate(fd, bytes) == 0 ? mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0)
+                                              : MAP_FAILED;
+        if (mem != MAP_FAILED) {
+            auto* pixels = static_cast<uint32_t*>(mem);
+            for (int y = 0; y < kCursorH; ++y) {
+                for (int x = 0; x < kCursorW; ++x) {
+                    const char c = kCursor[y][x];
+                    pixels[y * kCursorW + x] = c == '#' ? 0xFF000000u : c == '.' ? 0xFFFFFFFFu : 0u;
+                }
+            }
+            munmap(mem, bytes);
+            wl_shm_pool* pool = wl_shm_create_pool(shm_, fd, static_cast<int32_t>(bytes));
+            cursorBuffer_ = wl_shm_pool_create_buffer(pool, 0, kCursorW, kCursorH, kCursorW * 4, WL_SHM_FORMAT_ARGB8888);
+            wl_shm_pool_destroy(pool);
+            cursorSurface_ = wl_compositor_create_surface(compositor_);
+            wl_surface_attach(cursorSurface_, cursorBuffer_, 0, 0);
+            wl_surface_damage(cursorSurface_, 0, 0, kCursorW, kCursorH);
+            wl_surface_commit(cursorSurface_);
+        }
+        close(fd);
+    }
+
+    void movePointer(wl_fixed_t x, wl_fixed_t y) {
+        if (!input_) return;
+        input_->mouse.x = wl_fixed_to_int(x);
+        input_->mouse.y = wl_fixed_to_int(y);
+    }
+
     // The pixel buffer the window shows. Shared memory, so no copy is needed on the compositor side.
     void allocateBuffer() {
         releaseBuffer();
         size_t bytes = static_cast<size_t>(winW_) * winH_ * 4;
-        shmFd_ = memfd_create("pcvalley-frame", MFD_CLOEXEC);
+        shmFd_ = memfd_create("catengine-frame", MFD_CLOEXEC);
         if (shmFd_ < 0) return;
         if (ftruncate(shmFd_, static_cast<off_t>(bytes)) != 0) return;
         void* mem = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, shmFd_, 0);
@@ -224,8 +292,66 @@ private:
             p->keyboard_ = wl_seat_get_keyboard(seat);
             wl_keyboard_add_listener(p->keyboard_, &kKeyboardListener, p);
         }
+        p->hasPointer_ = (caps & WL_SEAT_CAPABILITY_POINTER) != 0;
+        if (!p->hasPointer_ && p->pointer_) {
+            wl_pointer_destroy(p->pointer_);  // unplugged
+            p->pointer_ = nullptr;
+            if (p->input_) {
+                p->input_->mouse.inside = false;
+                p->input_->mouse.down.clear();
+            }
+        }
     }
     static void onSeatName(void*, wl_seat*, const char*) {}
+
+    static void onPointerEnter(void* data, wl_pointer* pointer, uint32_t serial, wl_surface*, wl_fixed_t x,
+                               wl_fixed_t y) {
+        auto* p = static_cast<WaylandPlatform*>(data);
+        if (p->cursorSurface_) wl_pointer_set_cursor(pointer, serial, p->cursorSurface_, 0, 0);
+        p->movePointer(x, y);
+        if (p->input_) p->input_->mouse.inside = true;
+    }
+    static void onPointerLeave(void* data, wl_pointer*, uint32_t, wl_surface*) {
+        auto* p = static_cast<WaylandPlatform*>(data);
+        // While a button is held the window keeps the pointer, so a leave means the buttons are gone too.
+        if (!p->input_) return;
+        p->input_->mouse.inside = false;
+        p->input_->mouse.down.clear();
+    }
+    static void onPointerMotion(void* data, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y) {
+        static_cast<WaylandPlatform*>(data)->movePointer(x, y);
+    }
+    static void onPointerButton(void* data, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t state) {
+        auto* p = static_cast<WaylandPlatform*>(data);
+        const char* name = button == BTN_LEFT     ? "left"
+                           : button == BTN_MIDDLE ? "middle"
+                           : button == BTN_RIGHT  ? "right"
+                                                  : nullptr;
+        if (!p->input_ || !name) return;
+        if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
+            p->input_->mouse.press(name);
+        } else {
+            p->input_->mouse.release(name);
+        }
+    }
+    // A wheel sends whole notches (axis_discrete) and a distance (axis) together; a touchpad only sends the
+    // distance. The frame event ends the group, and then the notches win.
+    static void onPointerAxis(void* data, wl_pointer*, uint32_t, uint32_t axis, wl_fixed_t value) {
+        if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) {
+            static_cast<WaylandPlatform*>(data)->axisDistance_ += wl_fixed_to_double(value);
+        }
+    }
+    static void onPointerAxisDiscrete(void* data, wl_pointer*, uint32_t axis, int32_t notches) {
+        if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) static_cast<WaylandPlatform*>(data)->axisNotches_ += notches;
+    }
+    static void onPointerFrame(void* data, wl_pointer*) {
+        auto* p = static_cast<WaylandPlatform*>(data);
+        constexpr double kDistancePerNotch = 15.0;
+        const double down = p->axisNotches_ != 0 ? p->axisNotches_ : p->axisDistance_ / kDistancePerNotch;
+        if (p->input_) p->input_->mouse.wheel -= down;
+        p->axisNotches_ = 0;
+        p->axisDistance_ = 0;
+    }
 
     static void onKeymap(void* data, wl_keyboard*, uint32_t format, int32_t fd, uint32_t size) {
         auto* p = static_cast<WaylandPlatform*>(data);
@@ -285,6 +411,12 @@ private:
     xdg_wm_base* wmBase_ = nullptr;
     wl_seat* seat_ = nullptr;
     wl_keyboard* keyboard_ = nullptr;
+    wl_pointer* pointer_ = nullptr;
+    wl_surface* cursorSurface_ = nullptr;
+    wl_buffer* cursorBuffer_ = nullptr;
+    bool hasPointer_ = false;
+    int axisNotches_ = 0;
+    double axisDistance_ = 0;
     wl_surface* surface_ = nullptr;
     xdg_surface* xdgSurface_ = nullptr;
     xdg_toplevel* toplevel_ = nullptr;

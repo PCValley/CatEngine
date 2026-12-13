@@ -11,6 +11,7 @@
 #include <thread>
 #include <sstream>
 
+#include "core/GameInfo.h"
 #include "core/Settings.h"
 #include "core/Version.h"
 #include "render/EngineLogo.h"
@@ -61,8 +62,8 @@ std::string findGameFolder(const std::string& exePath, const std::string& explic
 }
 
 // Where saves go, per platform:
-//   Windows: Saves\ next to the program
-//   macOS and Linux: ~/.pcvalley/saves/
+//   Windows: Saves\ in the settings folder
+//   macOS and Linux: saves/ in the settings folder (see configDirectory)
 //   Android: the app's data folder, saves/ (not wired up yet; see the port notes)
 std::string saveDirectory() {
 #if defined(_WIN32)
@@ -73,7 +74,7 @@ std::string saveDirectory() {
 }
 
 // How long each logo of the start-up sequence stays on screen, in seconds.
-constexpr double kPcValleyLogoSeconds = 2.0;
+constexpr double kGameLogoSeconds = 2.0;
 constexpr double kCatEngineLogoSeconds = 2.4;
 
 // Whole-number scale for art and text: the largest that still fits the 480x270 design size.
@@ -85,13 +86,15 @@ int zoomFor(int w, int h) {
 
 Engine::Engine(EngineOptions options)
     : options_(std::move(options)), canvas_(kWidth, kHeight) {
+    setGameInfo(options_.gameName, options_.gameLogo, options_.saveFolder);
     settings_.load(configDirectory());
     int windowW = options_.windowW > 0 ? options_.windowW : kWidth * options_.scale;
     int windowH = options_.windowH > 0 ? options_.windowH : kHeight * options_.scale;
     if (options_.headless) {
-        platform_ = createHeadlessPlatform(windowW, windowH, options_.headlessFrames, options_.headlessKeys);
+        platform_ = createHeadlessPlatform(windowW, windowH, options_.headlessFrames, options_.headlessKeys,
+                                            options_.headlessMouse);
     } else {
-        std::string title = std::string("PCValley ") + kVersion + (kDevBuild ? " (dev)" : "");
+        std::string title = gameInfo().name + " " + kVersion + (kDevBuild ? " (dev)" : "");
         platform_ = createWindowPlatform(windowW, windowH, options_.fullscreen, title,
                                          settings_.get("backend", "auto"));
     }
@@ -103,12 +106,14 @@ Engine::Engine(EngineOptions options)
     host_.input = &input_;
     host_.rawInput = &raw_;
     host_.dataDir = saveDirectory();
+    host_.gameDir = gameRoot_;
     host_.configDir = configDirectory();
     host_.settings = &settings_;
     host_.audio = &audio_;
     std::filesystem::create_directories(host_.dataDir);
     registerHost(interp_, host_);
     // Scripts read these: VERSION for the title screen, DEV_BUILD for the debug line.
+    interp_.setGlobal("GAME_NAME", va::Value(gameInfo().name));
     interp_.setGlobal("VERSION", va::Value(std::string(kVersion)));
     interp_.setGlobal("DEV_BUILD", va::Value(kDevBuild));
     // Settings > About shows these.
@@ -134,7 +139,7 @@ bool Engine::splashFrame(double progress, const std::string& status) {
     canvas_.clear(rgba(14, 16, 28));
     const std::string name = "CATENGINE";
     canvas_.drawText(name, (w - Canvas::textWidth(name, 3 * z)) / 2, h * 2 / 5, rgb(255, 220, 120), 3 * z);
-    const std::string game = "PCVALLEY";
+    const std::string game = gameNameCapitals();
     canvas_.drawText(game, (w - Canvas::textWidth(game, z)) / 2, h * 2 / 5 + 28 * z, rgb(200, 200, 215), z);
     canvas_.drawText(status, (w - Canvas::textWidth(status, z)) / 2, h * 3 / 5, rgb(150, 150, 170), z);
     const int barW = w / 3;
@@ -156,16 +161,19 @@ void Engine::boot() {
     callHook("init", {});
 }
 
-void Engine::drawPcValleyLogo() {
+void Engine::drawGameLogo() {
     syncToWindow();
     const int w = canvas_.width();
     const int h = canvas_.height();
     const int z = zoomFor(w, h);
     auto rgb = [](uint8_t r, uint8_t g, uint8_t b) { return rgba(r, g, b, 255); };
     canvas_.clear(rgb(0, 0, 0));
-    const std::string title = "PC VALLEY";
-    const int tw = Canvas::textWidth(title, 3 * z);
-    canvas_.drawText(title, (w - tw) / 2, h / 2 - 14 * z, rgb(255, 220, 120), 3 * z);
+    const std::string& title = gameInfo().logo;
+    // Three times the text size, or less for a name too long to fit.
+    int size = 3 * z;
+    while (size > 1 && Canvas::textWidth(title, size) > w - 16 * z) --size;
+    const int tw = Canvas::textWidth(title, size);
+    canvas_.drawText(title, (w - tw) / 2, h / 2 - 14 * z, rgb(255, 220, 120), size);
     canvas_.fillRect((w - tw) / 2, h / 2 + 12 * z, tw, 2 * z, rgb(255, 220, 120));
     platform_->present(canvas_);
 }
@@ -188,7 +196,7 @@ void Engine::drawCatEngineLogo() {
     platform_->present(canvas_);
 }
 
-// The start-up sequence. The game boots on a background thread while the PCValley logo plays. Once the
+// The start-up sequence. The game boots on a background thread while the game's logo plays. Once the
 // logo is done, the loading screen shows only if the game still needs time. Then the CatEngine logo plays
 // with its sound. A key press skips a logo.
 bool Engine::introKeyPressed() {
@@ -199,6 +207,8 @@ bool Engine::introKeyPressed() {
     }
     raw_.pressed.clear();
     raw_.down.clear();
+    raw_.mouse.down.clear();
+    raw_.mouse.clearChanges();
     return other;
 }
 
@@ -220,12 +230,12 @@ bool Engine::startUp() {
     auto elapsed = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(); };
     auto wait = [] { std::this_thread::sleep_for(std::chrono::milliseconds(16)); };
 
-    // 1. The PCValley logo. It is drawn every frame, so it follows the window when it changes size.
+    // 1. The game's logo. It is drawn every frame, so it follows the window when it changes size.
     bool skip = false;
-    while (elapsed() < kPcValleyLogoSeconds && !skip) {
+    while (elapsed() < kGameLogoSeconds && !skip) {
         if (!platform_->poll(raw_)) return false;
         skip = introKeyPressed();
-        drawPcValleyLogo();
+        drawGameLogo();
         wait();
     }
 
@@ -261,7 +271,7 @@ int Engine::run() {
         return 0;
     }
     if (!platform_) {
-        std::cerr << "PCValley: could not open a display. Set DISPLAY, or run with --headless.\n";
+        std::cerr << gameInfo().name << ": could not open a display. Set DISPLAY, or run with --headless.\n";
         return 1;
     }
 
@@ -282,6 +292,8 @@ int Engine::run() {
         input_.padStyle = raw_.padStyle;
         input_.down = mapKeys(raw_.down, input_.binds);
         input_.pressed = mapKeys(raw_.pressed, input_.binds);
+        raw_.mouse.wanted = input_.mouse.wanted;
+        input_.mouse = raw_.mouse;
         // Whichever device was used last decides which buttons the hints show.
         if (raw_.padPressed) {
             input_.lastPad = true;
@@ -314,6 +326,8 @@ int Engine::run() {
             // "Pressed" means since the last update, so clear it once an update has seen it.
             raw_.pressed.clear();
             input_.pressed.clear();
+            raw_.mouse.clearChanges();
+            input_.mouse.clearChanges();
         }
         if (host_.quit) break;
 

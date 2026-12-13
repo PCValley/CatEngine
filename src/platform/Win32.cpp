@@ -3,6 +3,7 @@
 #ifdef _WIN32
 
 #include <windows.h>
+#include <windowsx.h>
 
 #include <string>
 
@@ -13,7 +14,7 @@ namespace pv {
 
 namespace {
 
-const char kClassName[] = "PCValleyWindow";
+const char kClassName[] = "CatEngineWindow";
 constexpr DWORD kWindowStyle = WS_OVERLAPPEDWINDOW;
 
 // The game's key name for a Windows virtual key code, or "" for keys the game doesn't use.
@@ -135,6 +136,25 @@ private:
         return self->handle(hwnd, msg, wp, lp);
     }
 
+    void moveMouse(LPARAM lp) {
+        input_->mouse.x = GET_X_LPARAM(lp);
+        input_->mouse.y = GET_Y_LPARAM(lp);
+    }
+
+    // While a button is held, the window keeps getting the mouse outside its edges, so a drag isn't cut off.
+    LRESULT mouseButton(HWND hwnd, LPARAM lp, const char* button, bool down) {
+        if (!input_) return 0;
+        moveMouse(lp);
+        if (down) {
+            input_->mouse.press(button);
+            SetCapture(hwnd);
+        } else {
+            input_->mouse.release(button);
+            if (input_->mouse.down.empty()) ReleaseCapture();
+        }
+        return 0;
+    }
+
     LRESULT handle(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         switch (msg) {
             case WM_KEYDOWN: {
@@ -150,7 +170,36 @@ private:
             }
             case WM_KILLFOCUS:
                 // Key releases don't arrive while another window has focus, so forget held keys.
-                if (input_) input_->down.clear();
+                if (input_) {
+                    input_->down.clear();
+                    input_->mouse.down.clear();
+                }
+                return 0;
+            case WM_MOUSEMOVE: {
+                if (!input_) return 0;
+                moveMouse(lp);
+                // Windows only says when the pointer leaves if it is asked, once for each visit.
+                if (!input_->mouse.inside) {
+                    TRACKMOUSEEVENT track{};
+                    track.cbSize = sizeof track;
+                    track.dwFlags = TME_LEAVE;
+                    track.hwndTrack = hwnd;
+                    TrackMouseEvent(&track);
+                    input_->mouse.inside = true;
+                }
+                return 0;
+            }
+            case WM_MOUSELEAVE:
+                if (input_) input_->mouse.inside = false;
+                return 0;
+            case WM_LBUTTONDOWN: return mouseButton(hwnd, lp, "left", true);
+            case WM_LBUTTONUP: return mouseButton(hwnd, lp, "left", false);
+            case WM_MBUTTONDOWN: return mouseButton(hwnd, lp, "middle", true);
+            case WM_MBUTTONUP: return mouseButton(hwnd, lp, "middle", false);
+            case WM_RBUTTONDOWN: return mouseButton(hwnd, lp, "right", true);
+            case WM_RBUTTONUP: return mouseButton(hwnd, lp, "right", false);
+            case WM_MOUSEWHEEL:
+                if (input_) input_->mouse.wheel += static_cast<double>(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA;
                 return 0;
             case WM_SIZE:
                 winW_ = LOWORD(lp);

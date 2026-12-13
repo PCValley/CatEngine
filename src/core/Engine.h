@@ -16,9 +16,14 @@ namespace pv {
 struct EngineOptions {
     std::string gameDir;               // folder with scripts/ and assets/. Empty = the game folder next to the program
     std::string exePath;               // the program's path, used to find the game folder
+    // What the game is called and where it saves. Empty = what the build set, see core/GameInfo.h.
+    std::string gameName;
+    std::string gameLogo;
+    std::string saveFolder;
     bool headless = false;
     int headlessFrames = 600;
     std::string headlessKeys;          // see createHeadlessPlatform
+    std::string headlessMouse;
     std::string screenshot;            // if set, the last frame is written to this PNG on exit
     int scale = 3;                     // window = 480x270 * scale, unless windowW/windowH are set
     int windowW = 0;                   // 0 = derive from scale
@@ -51,7 +56,7 @@ private:
     void syncToWindow();
     // Draws one frame of the loading screen. Returns false when the window was closed.
     bool splashFrame(double progress, const std::string& status);
-    // The start-up sequence in a window: the PCValley logo, the loading screen if the game is still
+    // The start-up sequence in a window: the game's logo, the loading screen if the game is still
     // booting, then the CatEngine logo with its sound. Returns false when the window was closed.
     bool startUp();
     // Reads the keys pressed during the start-up screens. F11 toggles fullscreen. Any other key returns true,
@@ -59,7 +64,7 @@ private:
     bool introKeyPressed();
     // Loads the game scripts and runs their init hook.
     void boot();
-    void drawPcValleyLogo();
+    void drawGameLogo();
     void drawCatEngineLogo();
     void drawError(const std::string& message);
     // Folder with scripts/ and assets/.

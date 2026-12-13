@@ -1,5 +1,7 @@
 #include "render/Png.h"
 
+#include "render/PngDecode.h"
+
 #ifdef PV_HAVE_PNG
 #include <png.h>
 #endif
@@ -110,9 +112,7 @@ bool readPng(const std::string& path, Sprite& out) {
     out.pixels = std::move(pixels);
     return true;
 #else
-    (void)path;
-    (void)out;
-    return false;
+    return decodePng(path, out);
 #endif
 }
 

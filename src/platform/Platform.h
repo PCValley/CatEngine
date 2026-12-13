@@ -9,6 +9,34 @@
 
 namespace pv {
 
+// The mouse. Positions are in pixels of the drawing area, the same units as SCREEN_W and SCREEN_H.
+// Buttons are "left", "middle" and "right".
+struct Mouse {
+    int x = 0;
+    int y = 0;
+    bool inside = false;                          // the pointer is over the window
+    double wheel = 0;                             // notches turned since the last game update, up is positive
+    std::unordered_set<std::string> down;         // held right now
+    std::unordered_set<std::string> pressed;      // went down since the last game update
+    std::unordered_set<std::string> released;     // went up since the last game update
+    // Set once the game has asked for the mouse. Wayland only listens to it from then on, because a program that
+    // listens has to draw the pointer itself.
+    bool wanted = false;
+
+    void press(const std::string& button) {
+        if (down.insert(button).second) pressed.insert(button);
+    }
+    void release(const std::string& button) {
+        if (down.erase(button) > 0) released.insert(button);
+    }
+    // Forgets what happened since the last update, once an update has seen it.
+    void clearChanges() {
+        wheel = 0;
+        pressed.clear();
+        released.clear();
+    }
+};
+
 // Key names are lowercase: "a".."z", "0".."9", "up", "down", "left", "right",
 // "space", "tab", "esc", "enter", "f5", "f6", "f11".
 // Scripts see the logical view: `down` and `pressed` hold action names ("e", "esc", "up", ...), which the
@@ -25,6 +53,7 @@ struct Input {
     bool padPressed = false;   // a gamepad button or direction went down during the last poll
     bool lastPad = false;      // the most recent input came from a gamepad, so hints show its glyphs
     std::string padStyle;      // "xbox" or "playstation" for the connected gamepad, empty if none
+    Mouse mouse;
 };
 
 class Platform {
@@ -62,7 +91,10 @@ std::unique_ptr<Platform> createWindowPlatform(int windowW, int windowH, bool fu
                                                const std::string& backend);
 
 // Offscreen run for tests and screenshots. `keys` is a schedule such as "right*60,e*1":
-// each entry holds a key for N frames (N defaults to 1).
-std::unique_ptr<Platform> createHeadlessPlatform(int width, int height, int frames, const std::string& keys);
+// each entry holds a key for N frames (N defaults to 1). `mouse` is a second schedule that runs beside it, such as
+// "100:80*5,100:80+left*2,100:80+wheel-1": a position, then any buttons held there and notches of the wheel.
+// Throws std::invalid_argument if `mouse` can't be read.
+std::unique_ptr<Platform> createHeadlessPlatform(int width, int height, int frames, const std::string& keys,
+                                                 const std::string& mouse = "");
 
 }  // namespace pv

@@ -1,15 +1,18 @@
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 
 #include "core/CrashTrace.h"
 #include "core/Engine.h"
+#include "core/GameInfo.h"
 #include "core/Version.h"
 
 namespace {
 
-void printUsage() {
-    std::cout << "usage: pcvalley [options]\n"
+void printUsage(const std::string& program) {
+    std::cout << "usage: " << program << " [options]\n"
                  "  --game DIR         game folder with scripts/ and assets/\n"
                  "                     (default: game/ next to the program)\n"
                  "  --scale N          window scale factor (default: 3)\n"
@@ -19,6 +22,7 @@ void printUsage() {
                  "  --headless         run without a window\n"
                  "  --frames N         headless: number of frames to run (default: 600)\n"
                  "  --keys SPEC        headless: key schedule, e.g. \"right*60,e\"\n"
+                 "  --mouse SPEC       headless: mouse schedule, e.g. \"100:80*5,100:80+left*2,100:80+wheel1\"\n"
                  "  --screenshot FILE  write the last frame to a PNG on exit\n";
 }
 
@@ -28,6 +32,7 @@ int main(int argc, char** argv) {
     pv::installCrashTrace();
     pv::EngineOptions options;
     options.exePath = argc > 0 ? argv[0] : "";
+    const std::string program = std::filesystem::path(options.exePath).stem().string();
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
         auto next = [&]() -> std::string {
@@ -38,10 +43,10 @@ int main(int argc, char** argv) {
             return argv[++i];
         };
         if (arg == "--version") {
-            std::cout << "PCValley " << pv::kVersion << (pv::kDevBuild ? " (dev)" : "") << "\n";
+            std::cout << pv::gameInfo().name << " " << pv::kVersion << (pv::kDevBuild ? " (dev)" : "") << "\n";
             return 0;
         } else if (arg == "--help" || arg == "-h") {
-            printUsage();
+            printUsage(program);
             return 0;
         } else if (arg == "--game") {
             options.gameDir = next();
@@ -66,15 +71,23 @@ int main(int argc, char** argv) {
             options.headlessFrames = std::stoi(next());
         } else if (arg == "--keys") {
             options.headlessKeys = next();
+        } else if (arg == "--mouse") {
+            options.headlessMouse = next();
         } else if (arg == "--screenshot") {
             options.screenshot = next();
         } else {
             std::cerr << "unknown option: " << arg << "\n";
-            printUsage();
+            printUsage(program);
             return 2;
         }
     }
 
-    pv::Engine engine(options);
-    return engine.run();
+    try {
+        pv::Engine engine(options);
+        return engine.run();
+    } catch (const std::invalid_argument& e) {
+        // A bad option, such as a mouse schedule that can't be read.
+        std::cerr << e.what() << "\n";
+        return 2;
+    }
 }

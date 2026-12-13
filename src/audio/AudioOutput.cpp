@@ -1,5 +1,7 @@
 #include "audio/AudioOutput.h"
 
+#include "core/GameInfo.h"
+
 #include <atomic>
 #include <thread>
 #include <vector>
@@ -31,7 +33,7 @@ public:
         spec.rate = kRate;
         spec.channels = 2;
         int error = 0;
-        pa_ = pa_simple_new(nullptr, "PCValley", PA_STREAM_PLAYBACK, nullptr, "game", &spec, nullptr, nullptr, &error);
+        pa_ = pa_simple_new(nullptr, gameInfo().name.c_str(), PA_STREAM_PLAYBACK, nullptr, "game", &spec, nullptr, nullptr, &error);
         if (!pa_) return;
         thread_ = std::thread([this] { run(); });
     }

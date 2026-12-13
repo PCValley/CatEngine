@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <random>
 #include <string>
 
@@ -8,6 +9,7 @@
 #include "platform/Platform.h"
 #include "render/Art.h"
 #include "render/Canvas.h"
+#include "render/RegionMap.h"
 #include "script/VaLang.h"
 
 namespace pv {
@@ -24,7 +26,9 @@ struct HostState {
     const Input* rawInput = nullptr; // the physical keys, for key_capture
     Audio* audio = nullptr;
     std::string dataDir;  // where write_file/read_file may read and write (relative paths only)
-    std::mt19937 rng{1234};
+    std::string gameDir;  // the game folder, where map_load finds assets/maps/
+    std::map<std::string, RegionMap> maps;  // loaded with map_load, by name
+    std::mt19937 rng{1234};  // the same numbers every run, until the game calls random_seed
     double elapsed = 0;   // seconds since start, updated by the engine
     Achievements achievements;  // the game's achievements, kept per save by the script (see docs/REUSING.md)
     bool quit = false;

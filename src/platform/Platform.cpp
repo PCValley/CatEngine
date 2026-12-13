@@ -1,5 +1,7 @@
 #include "platform/Platform.h"
 
+#include "core/GameInfo.h"
+
 #include <cstdlib>
 #include <iostream>
 
@@ -12,13 +14,13 @@ std::unique_ptr<Platform> createWindowPlatform(int windowW, int windowH, bool fu
     // Windows has one window system, so the backend setting doesn't apply.
     (void)backend;
     if (auto win = createWin32Platform(windowW, windowH, fullscreen, title)) return win;
-    std::cerr << "PCValley: could not open a window.\n";
+    std::cerr << gameInfo().name << ": could not open a window.\n";
     return nullptr;
 #elif defined(__APPLE__)
     // macOS has one window system, so the backend setting doesn't apply.
     (void)backend;
     if (auto cocoa = createCocoaPlatform(windowW, windowH, fullscreen, title)) return cocoa;
-    std::cerr << "PCValley: could not open a window.\n";
+    std::cerr << gameInfo().name << ": could not open a window.\n";
     return nullptr;
 #else
     const char* forced = std::getenv("PCVALLEY_BACKEND");
@@ -26,13 +28,13 @@ std::unique_ptr<Platform> createWindowPlatform(int windowW, int windowH, bool fu
 
     if (choice == "x11") {
         if (auto x11 = createX11Platform(windowW, windowH, fullscreen, title)) return x11;
-        std::cerr << "PCValley: X11 is not available, trying Wayland.\n";
+        std::cerr << gameInfo().name << ": X11 is not available, trying Wayland.\n";
         return createWaylandPlatform(windowW, windowH, fullscreen, title);
     }
 
     // "auto" and "wayland": Wayland if a Wayland display can be reached right now.
     if (auto wayland = createWaylandPlatform(windowW, windowH, fullscreen, title)) return wayland;
-    if (choice == "wayland") std::cerr << "PCValley: Wayland is not available, using X11.\n";
+    if (choice == "wayland") std::cerr << gameInfo().name << ": Wayland is not available, using X11.\n";
     return createX11Platform(windowW, windowH, fullscreen, title);
 #endif
 }

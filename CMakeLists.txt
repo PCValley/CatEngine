@@ -3,6 +3,7 @@
 #
 # The engine reads these from its parent project, when they are set there:
 #   PV_VERSION, PV_GAME_BUILD, PV_DEV_BUILD, PV_BUILD_DATE   (the game's version, build and date)
+#   PV_GAME_NAME, PV_GAME_LOGO, PV_SAVE_FOLDER               (what the game is called and where it saves)
 # Its own version and build number are set here.
 cmake_minimum_required(VERSION 3.16)
 
@@ -36,12 +37,15 @@ find_program(WAYLAND_SCANNER wayland-scanner)
 add_library(catengine STATIC
     src/core/Achievements.cpp
     src/core/CrashTrace.cpp
+    src/core/GameInfo.cpp
     src/core/Settings.cpp
     src/core/Engine.cpp
     src/render/Canvas.cpp
     src/render/Art.cpp
     src/render/EngineLogo.cpp
     src/render/Png.cpp
+    src/render/PngDecode.cpp
+    src/render/RegionMap.cpp
     src/platform/Headless.cpp
     src/platform/Platform.cpp
     src/platform/Wayland.cpp
@@ -80,7 +84,7 @@ if(PNG_FOUND)
     target_link_libraries(catengine PRIVATE PNG::PNG)
     target_compile_definitions(catengine PRIVATE PV_HAVE_PNG=1)
 else()
-    message(WARNING "libpng not found: sprite PNGs in game/assets will not load")
+    message(STATUS "CatEngine: libpng not found, using the built-in PNG reader")
 endif()
 
 # The Wayland protocol code is generated from the xdg-shell description in protocols/.

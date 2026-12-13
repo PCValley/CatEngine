@@ -1,5 +1,7 @@
 #include "core/Settings.h"
 
+#include "core/GameInfo.h"
+
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
@@ -13,7 +15,13 @@
 namespace pv {
 
 std::string configDirectory() {
+    const GameInfo& game = gameInfo();
+    if (std::filesystem::path(game.saveFolder).is_absolute()) return game.saveFolder;
 #if defined(_WIN32)
+    if (game.saveFolderChosen) {
+        const char* appData = std::getenv("APPDATA");
+        if (appData) return (std::filesystem::path(appData) / game.saveFolder).string();
+    }
     char path[MAX_PATH];
     DWORD len = GetModuleFileNameA(nullptr, path, MAX_PATH);
     return std::filesystem::path(std::string(path, len)).parent_path().string();
@@ -21,7 +29,7 @@ std::string configDirectory() {
     return ".";  // placeholder until the Android port sets the data folder
 #else
     const char* home = std::getenv("HOME");
-    return std::string(home ? home : ".") + "/.pcvalley";
+    return std::string(home ? home : ".") + "/." + game.saveFolder;
 #endif
 }
 

@@ -1,16 +1,60 @@
 #include "platform/Platform.h"
 
 #include <sstream>
+#include <stdexcept>
 #include <vector>
 
 namespace pv {
 
 namespace {
 
+struct MouseFrame {
+    int x = 0;
+    int y = 0;
+    double wheel = 0;
+    std::vector<std::string> buttons;
+};
+
+// Expands "100:80*5,100:80+left*2" into one entry per frame.
+std::vector<MouseFrame> readMouse(const std::string& spec) {
+    std::vector<MouseFrame> out;
+    std::stringstream ss(spec);
+    std::string part;
+    while (std::getline(ss, part, ',')) {
+        if (part.empty()) continue;
+        try {
+            int count = 1;
+            const auto star = part.find('*');
+            if (star != std::string::npos) count = std::stoi(part.substr(star + 1));
+            std::stringstream pieces(part.substr(0, star));
+            std::string piece;
+            std::getline(pieces, piece, '+');
+            const auto colon = piece.find(':');
+            if (colon == std::string::npos) throw std::invalid_argument("no position");
+            MouseFrame frame;
+            frame.x = std::stoi(piece.substr(0, colon));
+            frame.y = std::stoi(piece.substr(colon + 1));
+            while (std::getline(pieces, piece, '+')) {
+                if (piece.rfind("wheel", 0) == 0) {
+                    frame.wheel = std::stod(piece.substr(5));
+                } else if (piece == "left" || piece == "middle" || piece == "right") {
+                    frame.buttons.push_back(piece);
+                } else {
+                    throw std::invalid_argument("unknown button");
+                }
+            }
+            for (int i = 0; i < count; ++i) out.push_back(frame);
+        } catch (const std::exception&) {
+            throw std::invalid_argument("--mouse: can't read \"" + part + "\", expected X:Y[+left][+wheel1][*N]");
+        }
+    }
+    return out;
+}
+
 class HeadlessPlatform : public Platform {
 public:
-    HeadlessPlatform(int width, int height, int frames, const std::string& keys)
-        : width_(width), height_(height), frames_(frames) {
+    HeadlessPlatform(int width, int height, int frames, const std::string& keys, const std::string& mouse)
+        : width_(width), height_(height), frames_(frames), mouse_(readMouse(mouse)) {
         // Expand "right*3,e" into one entry per frame ("" means no key held).
         std::stringstream ss(keys);
         std::string part;
@@ -36,6 +80,7 @@ public:
             input.down.insert(key);
             if (key != previous) input.pressed.insert(key);
         }
+        pollMouse(input.mouse);
         ++frame_;
         return true;
     }
@@ -50,17 +95,42 @@ public:
     bool fixedStep() const override { return true; }
 
 private:
+    // After the schedule the pointer stays where it was, with no button held.
+    void pollMouse(Mouse& mouse) {
+        if (mouse_.empty()) return;
+        MouseFrame now;
+        const bool running = frame_ < static_cast<int>(mouse_.size());
+        if (running) now = mouse_[static_cast<size_t>(frame_)];
+        if (running) {
+            mouse.x = now.x;
+            mouse.y = now.y;
+            mouse.inside = now.x >= 0 && now.y >= 0 && now.x < width_ && now.y < height_;
+        }
+        mouse.wheel += now.wheel;
+        for (const char* button : {"left", "middle", "right"}) {
+            bool held = false;
+            for (const std::string& name : now.buttons) held = held || name == button;
+            if (held) {
+                mouse.press(button);
+            } else {
+                mouse.release(button);
+            }
+        }
+    }
+
     int width_;
     int height_;
     int frames_;
     int frame_ = 0;
     std::vector<std::string> timeline_;
+    std::vector<MouseFrame> mouse_;
 };
 
 }  // namespace
 
-std::unique_ptr<Platform> createHeadlessPlatform(int width, int height, int frames, const std::string& keys) {
-    return std::make_unique<HeadlessPlatform>(width, height, frames, keys);
+std::unique_ptr<Platform> createHeadlessPlatform(int width, int height, int frames, const std::string& keys,
+                                                 const std::string& mouse) {
+    return std::make_unique<HeadlessPlatform>(width, height, frames, keys, mouse);
 }
 
 }  // namespace pv

@@ -80,11 +80,43 @@ Defined in `src/script/Host.cpp`. Colors are packed numbers from `rgb`/`rgba`.
 - Color: `rgb(r, g, b)`, `rgba(r, g, b, a)`
 - Input: `key_down(name)` (held), `key_pressed(name)` (went down since the last update). Names are actions (`"e"`, `"esc"`, `"up"`, ...), not physical keys. `key_binding(action)` gives the physical key an action uses, `key_bind(action, key)` changes it, and `key_capture()` returns the next physical key pressed (or `nil`), for rebinding.
   Names: `a`–`z`, `0`–`9`, `up down left right space tab esc enter f5 f6`.
-- Random and time: `random()` in [0, 1), `random_int(lo, hi)` inclusive, `time_now()`
+- Mouse: `mouse_x()`, `mouse_y()` in screen pixels, `mouse_inside()` (over the window), `mouse_down(button)` (held),
+  `mouse_pressed(button)` and `mouse_released(button)` (since the last update), `mouse_wheel()` (notches since the last
+  update, up is positive, a touchpad gives fractions). Buttons are `"left"`, `"middle"` and `"right"`. Read presses
+  and the wheel in `update`, not in `draw`.
+- Random and time: `random()` in [0, 1), `random_int(lo, hi)` inclusive, `time_now()`.
+  These repeat the same numbers every run until you call `random_seed()` (different every run) or `random_seed(n)`
+  (repeats for the same `n`). `true_random()` and `true_random_int(lo, hi)` take every number from the operating system.
+- Region maps: see the table below.
 - Files (relative to the `saves/` folder only): `read_file(name)` (string or nil),
   `write_file(name, text)` (bool), `file_exists(name)`
 - `quit()` closes the game after the current frame.
-- Globals: `SCREEN_W` (480), `SCREEN_H` (270).
+- Globals: `SCREEN_W` and `SCREEN_H` (the window in pixels), `ZOOM` (the whole-number scale for art and text),
+  `GAME_NAME`, `VERSION`.
+
+### Region maps
+
+`map` is the name given to `map_load`, and `id` is a region's colour in the picture, such as `"c81e1e"`. Screen
+positions are in the same pixels as the mouse. [REUSING.md](REUSING.md) has a complete example.
+
+| Function | What it does |
+|---|---|
+| `map_load(map)` | reads `assets/maps/<map>.png`, returns the number of regions |
+| `map_view(map, x, y, w, h)` | the part of the screen it is drawn in (the whole screen at first) |
+| `map_draw(map)` | draws it |
+| `map_zoom(map [, factor [, x, y]])` | zooms around a screen point, or the middle. Returns the zoom, in screen pixels per map pixel |
+| `map_pan(map, dx, dy)` | moves it by screen pixels |
+| `map_center(map, x, y [, zoom])` | looks at a map pixel |
+| `map_fit(map)` | shows all of it |
+| `map_to_screen(map, x, y)` | where a map pixel is on the screen, as `[x, y]` |
+| `map_region_at(map, x, y)` | the id of the region at a screen position, or `nil` |
+| `map_border_at(map, x, y [, reach])` | the closest border within `reach` pixels (4), as its two ids, or `nil`. The second id is `nil` at an edge with no region |
+| `map_regions(map)` | every id |
+| `map_region(map, id)` | `{id, x, y, size, color, neighbours}`; `x`, `y` is a map pixel near its middle, for a label |
+| `map_color(map, id, color)` | recolours a region. `nil` brings back the picture's colour |
+| `map_borders(map, color [, width])` | every border without a colour of its own. Width 0 hides them |
+| `map_border(map, id, id, color)` | the border between two regions. A `nil` id is the edge with no region, a `nil` color resets it |
+| `map_outline(map, id, color)` | the whole edge of one region, over its borders. `nil` removes it |
 
 ## Engine hooks
 

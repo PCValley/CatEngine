@@ -6,9 +6,10 @@
 namespace pv {
 
 // The folder for settings and the first-launch marker:
-//   Linux and macOS: ~/.pcvalley/
-//   Windows: the folder the program is in
+//   Linux and macOS: ~/.<save folder>/, which is ~/.pcvalley/ for PCValley
+//   Windows: the folder the program is in, or %APPDATA%\<save folder>\ if the game chose a save folder
 //   Android: placeholder, set by the port
+// A save folder that is an absolute path is used as it is, on every system. See core/GameInfo.h.
 std::string configDirectory();
 
 // Settings kept in <config folder>/settings.txt as key=value lines.

@@ -4,12 +4,14 @@ CatEngine is a small 2D engine in C++ for pixel-art games. It draws to a 480x270
 scaled to the window with whole-number zoom, so the art stays sharp. Game logic is written in VaLang, a
 small scripting language that the engine runs for you. Saves, settings, sound and input are built in.
 
-- **Window and input:** X11, Wayland, Win32 (Windows) and Cocoa (macOS). Keyboard and gamepad. Gamepad input
+- **Window and input:** X11, Wayland, Win32 (Windows) and Cocoa (macOS). Keyboard, mouse and gamepad. Gamepad input
   is read through the Linux joystick interface and XInput on Windows.
 - **Sound:** a chiptune synthesiser that makes music and effects from data, with no sound files. Output
   through PulseAudio, Windows wave output and Core Audio.
 - **Art:** built-in procedural sprites, with PNG overrides from the game's `assets/sprites/` folder.
 - **Text:** a classic 5x7 font and a large 8x11 font, both with Latin, Cyrillic and Baltic letters.
+- **Region maps:** a picture becomes a map with clickable, recolourable regions and borders that can be dragged and
+  zoomed.
 - **Headless mode:** runs the game without a window, for tests and screenshots.
 
 This repository is the engine only. A game lives in its own repository and puts this one in a folder called
@@ -41,7 +43,7 @@ parts of the engine that still say PCValley and need changing for another game.
 |---|---|
 | `src/core` | The main loop, start-up sequence, settings, saves and crash trace |
 | `src/platform` | Windows and input for each system: X11, Wayland, Win32, Cocoa, gamepads and headless |
-| `src/render` | The canvas, the fonts, the procedural art and PNG loading |
+| `src/render` | The canvas, the fonts, the procedural art, region maps and PNG loading |
 | `src/audio` | The synthesiser and the audio output for each system |
 | `src/script` | VaLang, the scripting language, and the host functions it calls |
 | `docs` | The reuse guide, the VaLang reference, the engine logo and the font licence |

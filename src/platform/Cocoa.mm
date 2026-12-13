@@ -6,6 +6,7 @@
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
 
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -21,6 +22,7 @@ struct KeyEvent {
 // Shared by the window's view and delegate, and read by the platform in poll().
 struct WindowState {
     std::vector<KeyEvent> keys;
+    Mouse mouse;  // poll() hands this to the game's Input
     bool closed = false;
     bool focusLost = false;
 };
@@ -76,6 +78,76 @@ std::string keyName(NSEvent* ev) {
 
 - (BOOL)acceptsFirstResponder {
     return YES;
+}
+
+// Asks for a message when the pointer enters or leaves the view.
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    for (NSTrackingArea* area in [[self trackingAreas] copy]) [self removeTrackingArea:area];
+    [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
+                                                       options:NSTrackingMouseEnteredAndExited |
+                                                               NSTrackingActiveAlways | NSTrackingInVisibleRect
+                                                         owner:self
+                                                      userInfo:nil]];
+}
+
+// Cocoa counts in points from the bottom left. The game counts in pixels from the top left.
+- (void)moveMouse:(NSEvent*)event {
+    const NSPoint at = [self convertPoint:[event locationInWindow] fromView:nil];
+    const CGFloat scale = [[self window] backingScaleFactor];
+    state_->mouse.x = static_cast<int>(std::floor(at.x * scale));
+    state_->mouse.y = static_cast<int>(std::floor(([self bounds].size.height - at.y) * scale));
+}
+
+- (void)mouseEntered:(NSEvent*)event {
+    [self moveMouse:event];
+    state_->mouse.inside = true;
+}
+
+- (void)mouseExited:(NSEvent*)event {
+    [self moveMouse:event];
+    state_->mouse.inside = false;
+}
+
+- (void)mouseMoved:(NSEvent*)event { [self moveMouse:event]; }
+- (void)mouseDragged:(NSEvent*)event { [self moveMouse:event]; }
+- (void)rightMouseDragged:(NSEvent*)event { [self moveMouse:event]; }
+- (void)otherMouseDragged:(NSEvent*)event { [self moveMouse:event]; }
+
+- (void)mouseDown:(NSEvent*)event {
+    [self moveMouse:event];
+    state_->mouse.press("left");
+}
+
+- (void)mouseUp:(NSEvent*)event {
+    [self moveMouse:event];
+    state_->mouse.release("left");
+}
+
+- (void)rightMouseDown:(NSEvent*)event {
+    [self moveMouse:event];
+    state_->mouse.press("right");
+}
+
+- (void)rightMouseUp:(NSEvent*)event {
+    [self moveMouse:event];
+    state_->mouse.release("right");
+}
+
+- (void)otherMouseDown:(NSEvent*)event {
+    [self moveMouse:event];
+    if ([event buttonNumber] == 2) state_->mouse.press("middle");
+}
+
+- (void)otherMouseUp:(NSEvent*)event {
+    [self moveMouse:event];
+    if ([event buttonNumber] == 2) state_->mouse.release("middle");
+}
+
+- (void)scrollWheel:(NSEvent*)event {
+    // A trackpad reports points, a wheel reports lines. Ten points count as one notch.
+    const double turned = [event scrollingDeltaY];
+    state_->mouse.wheel += [event hasPreciseScrollingDeltas] ? turned / 10.0 : turned;
 }
 
 - (void)keyDown:(NSEvent*)event {
@@ -139,6 +211,7 @@ public:
             view_ = [[PVView alloc] initWithFrame:[[window_ contentView] bounds] state:&state_];
             [window_ setContentView:view_];
             [window_ makeFirstResponder:view_];
+            [window_ setAcceptsMouseMovedEvents:YES];
             [window_ center];
             [NSApp finishLaunching];
             [window_ makeKeyAndOrderFront:nil];
@@ -170,6 +243,7 @@ public:
         if (state_.focusLost) {
             // No key-up arrives for keys still held when the window loses focus, so forget them.
             input.down.clear();
+            state_.mouse.down.clear();
             state_.focusLost = false;
         }
         for (const KeyEvent& key : state_.keys) {
@@ -180,6 +254,16 @@ public:
             }
         }
         state_.keys.clear();
+        // The game may not have looked at the last changes yet, so the new ones are added to them.
+        Mouse& mouse = input.mouse;
+        mouse.x = state_.mouse.x;
+        mouse.y = state_.mouse.y;
+        mouse.inside = state_.mouse.inside;
+        mouse.down = state_.mouse.down;
+        mouse.wheel += state_.mouse.wheel;
+        mouse.pressed.insert(state_.mouse.pressed.begin(), state_.mouse.pressed.end());
+        mouse.released.insert(state_.mouse.released.begin(), state_.mouse.released.end());
+        state_.mouse.clearChanges();
         gamepad_.poll(input);
         return !state_.closed;
     }

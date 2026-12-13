@@ -2,6 +2,7 @@
 
 #include "core/Settings.h"
 #include "render/Art.h"
+#include "render/Png.h"
 #include "audio/Audio.h"
 
 #include <algorithm>
@@ -9,6 +10,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <sstream>
 #include <stdexcept>
 
@@ -173,6 +175,54 @@ std::string safePath(const HostState& st, const std::string& name) {
         throw std::runtime_error("file path must be relative and must not contain '..': " + name);
     }
     return st.dataDir + "/" + name;
+}
+
+// A mouse button name, checked so that a typing mistake isn't just a button that never works.
+const std::string& mouseButton(const va::Value& v) {
+    const std::string& name = v.asStr();
+    if (name != "left" && name != "middle" && name != "right") {
+        throw std::runtime_error("unknown mouse button '" + name + "': use \"left\", \"middle\" or \"right\"");
+    }
+    return name;
+}
+
+// The generator that asks the operating system for every number.
+std::random_device& systemRandom() {
+    static std::random_device device;
+    return device;
+}
+
+int randomBetween(const Args& a, const char* name, const std::function<int(int, int)>& pick) {
+    const int lo = toInt(a[0]);
+    const int hi = toInt(a[1]);
+    if (hi < lo) throw std::runtime_error(std::string(name) + " needs lo <= hi");
+    return pick(lo, hi);
+}
+
+RegionMap& mapNamed(HostState& st, const va::Value& name) {
+    auto it = st.maps.find(name.asStr());
+    if (it == st.maps.end()) throw std::runtime_error("no map named '" + name.asStr() + "': call map_load first");
+    return it->second;
+}
+
+// The region with this id. nil is "no region", which only borders accept.
+int mapRegion(const RegionMap& map, const va::Value& id, bool allowNil = false) {
+    if (allowNil && id.isNil()) return 0;
+    const int index = map.find(id.asStr());
+    if (index == 0) throw std::runtime_error("the map has no region '" + id.asStr() + "'");
+    return index;
+}
+
+va::Value regionId(const RegionMap& map, int index) {
+    if (index == 0) return va::Value();
+    return map.region(index).id;
+}
+
+va::Value pairOf(va::Value a, va::Value b) {
+    auto out = std::make_shared<va::Array>();
+    out->push_back(std::move(a));
+    out->push_back(std::move(b));
+    return out;
 }
 
 void need(const Args& a, size_t lo, size_t hi, const char* name) {
@@ -379,14 +429,221 @@ void registerHost(va::Interp& interp, HostState& st) {
         return s->input->pressed.count(a[0].asStr()) > 0;
     });
 
+    // ---- mouse. Positions are in screen pixels, like SCREEN_W and SCREEN_H.
+    interp.defineNative("mouse_x", [s](Args& a) -> va::Value {
+        need(a, 0, 0, "mouse_x");
+        s->input->mouse.wanted = true;
+        return s->input->mouse.x;
+    });
+    interp.defineNative("mouse_y", [s](Args& a) -> va::Value {
+        need(a, 0, 0, "mouse_y");
+        s->input->mouse.wanted = true;
+        return s->input->mouse.y;
+    });
+    // True while the pointer is over the window.
+    interp.defineNative("mouse_inside", [s](Args& a) -> va::Value {
+        need(a, 0, 0, "mouse_inside");
+        s->input->mouse.wanted = true;
+        return s->input->mouse.inside;
+    });
+    interp.defineNative("mouse_down", [s](Args& a) -> va::Value {
+        need(a, 1, 1, "mouse_down");
+        s->input->mouse.wanted = true;
+        return s->input->mouse.down.count(mouseButton(a[0])) > 0;
+    });
+    interp.defineNative("mouse_pressed", [s](Args& a) -> va::Value {
+        need(a, 1, 1, "mouse_pressed");
+        s->input->mouse.wanted = true;
+        return s->input->mouse.pressed.count(mouseButton(a[0])) > 0;
+    });
+    interp.defineNative("mouse_released", [s](Args& a) -> va::Value {
+        need(a, 1, 1, "mouse_released");
+        s->input->mouse.wanted = true;
+        return s->input->mouse.released.count(mouseButton(a[0])) > 0;
+    });
+    // Notches the wheel turned since the last update. Up is positive. A touchpad gives fractions.
+    interp.defineNative("mouse_wheel", [s](Args& a) -> va::Value {
+        need(a, 0, 0, "mouse_wheel");
+        s->input->mouse.wanted = true;
+        return s->input->mouse.wheel;
+    });
+
+    // ---- region maps (render/RegionMap.h). A region's id is its colour in the PNG, such as "c81e1e".
+    // map_load("europe") reads assets/maps/europe.png. Returns how many regions it has.
+    interp.defineNative("map_load", [s](Args& a) -> va::Value {
+        need(a, 1, 1, "map_load");
+        const std::string& name = a[0].asStr();
+        if (name.empty() || name.find_first_of("/\\:") != std::string::npos || name.find("..") != std::string::npos) {
+            throw std::runtime_error("map_load needs the name of a file in assets/maps, without .png: " + name);
+        }
+        const std::string path = s->gameDir + "/assets/maps/" + name + ".png";
+        Sprite picture;
+        if (!readPng(path, picture)) throw std::runtime_error("could not read the map " + path);
+        RegionMap map(picture);
+        map.setView(0, 0, s->canvas->width(), s->canvas->height());
+        return s->maps.insert_or_assign(name, std::move(map)).first->second.count();
+    });
+    // map_view(map, x, y, w, h): the part of the screen the map is drawn in.
+    interp.defineNative("map_view", [s](Args& a) -> va::Value {
+        need(a, 5, 5, "map_view");
+        mapNamed(*s, a[0]).setView(toInt(a[1]), toInt(a[2]), toInt(a[3]), toInt(a[4]));
+        return va::Value();
+    });
+    interp.defineNative("map_draw", [s](Args& a) -> va::Value {
+        need(a, 1, 1, "map_draw");
+        mapNamed(*s, a[0]).draw(*s->canvas);
+        return va::Value();
+    });
+    // map_zoom(map [, factor [, x, y]]): zooms around a screen point, or the middle of the view. Returns the zoom.
+    interp.defineNative("map_zoom", [s](Args& a) -> va::Value {
+        need(a, 1, 4, "map_zoom");
+        if (a.size() == 3) throw std::runtime_error("map_zoom needs both x and y");
+        RegionMap& map = mapNamed(*s, a[0]);
+        if (a.size() == 2) map.zoomBy(a[1].asNum(), map.viewMiddleX(), map.viewMiddleY());
+        if (a.size() == 4) map.zoomBy(a[1].asNum(), a[2].asNum(), a[3].asNum());
+        return map.zoom();
+    });
+    // map_pan(map, dx, dy): moves the map by screen pixels.
+    interp.defineNative("map_pan", [s](Args& a) -> va::Value {
+        need(a, 3, 3, "map_pan");
+        mapNamed(*s, a[0]).pan(a[1].asNum(), a[2].asNum());
+        return va::Value();
+    });
+    // map_center(map, x, y [, zoom]): looks at a map pixel.
+    interp.defineNative("map_center", [s](Args& a) -> va::Value {
+        need(a, 3, 4, "map_center");
+        RegionMap& map = mapNamed(*s, a[0]);
+        if (a.size() == 4) map.setZoom(a[3].asNum());
+        map.center(a[1].asNum(), a[2].asNum());
+        return va::Value();
+    });
+    interp.defineNative("map_fit", [s](Args& a) -> va::Value {
+        need(a, 1, 1, "map_fit");
+        mapNamed(*s, a[0]).fit();
+        return va::Value();
+    });
+    // map_to_screen(map, x, y): where a map pixel is on the screen, as [x, y].
+    interp.defineNative("map_to_screen", [s](Args& a) -> va::Value {
+        need(a, 3, 3, "map_to_screen");
+        double x = 0, y = 0;
+        mapNamed(*s, a[0]).toScreen(a[1].asNum(), a[2].asNum(), x, y);
+        return pairOf(x, y);
+    });
+    // map_region_at(map, x, y): the id of the region at a screen point, or nil.
+    interp.defineNative("map_region_at", [s](Args& a) -> va::Value {
+        need(a, 3, 3, "map_region_at");
+        const RegionMap& map = mapNamed(*s, a[0]);
+        return regionId(map, map.regionAt(toInt(a[1]), toInt(a[2])));
+    });
+    // map_border_at(map, x, y [, reach]): the closest border within `reach` screen pixels (4 if left out), as the two
+    // ids it separates, or nil. The second id is nil where the region meets no other region.
+    interp.defineNative("map_border_at", [s](Args& a) -> va::Value {
+        need(a, 3, 4, "map_border_at");
+        const RegionMap& map = mapNamed(*s, a[0]);
+        const int reach = a.size() == 4 ? std::clamp(toInt(a[3]), 1, 64) : 4;
+        int first = 0, second = 0;
+        if (!map.borderAt(toInt(a[1]), toInt(a[2]), reach, first, second)) return va::Value();
+        return pairOf(regionId(map, first), regionId(map, second));
+    });
+    // map_regions(map): every region's id, in the order they appear in the picture.
+    interp.defineNative("map_regions", [s](Args& a) -> va::Value {
+        need(a, 1, 1, "map_regions");
+        const RegionMap& map = mapNamed(*s, a[0]);
+        auto out = std::make_shared<va::Array>();
+        for (int i = 1; i <= map.count(); ++i) out->push_back(map.region(i).id);
+        return out;
+    });
+    // map_region(map, id): {id, x, y, size, color, neighbours}. x and y are a map pixel near its middle.
+    interp.defineNative("map_region", [s](Args& a) -> va::Value {
+        need(a, 2, 2, "map_region");
+        const RegionMap& map = mapNamed(*s, a[0]);
+        const RegionMap::Region& r = map.region(mapRegion(map, a[1]));
+        auto neighbours = std::make_shared<va::Array>();
+        for (int n : r.neighbours) neighbours->push_back(map.region(n).id);
+        auto out = std::make_shared<std::unordered_map<std::string, va::Value>>();
+        (*out)["id"] = r.id;
+        (*out)["x"] = r.x;
+        (*out)["y"] = r.y;
+        (*out)["size"] = r.size;
+        (*out)["color"] = static_cast<double>(r.color);
+        (*out)["neighbours"] = neighbours;
+        return out;
+    });
+    // map_color(map, id, color): nil brings back the colour from the picture.
+    interp.defineNative("map_color", [s](Args& a) -> va::Value {
+        need(a, 3, 3, "map_color");
+        RegionMap& map = mapNamed(*s, a[0]);
+        const int index = mapRegion(map, a[1]);
+        if (a[2].isNil()) {
+            map.resetColor(index);
+        } else {
+            map.setColor(index, toColor(a[2]));
+        }
+        return va::Value();
+    });
+    // map_borders(map, color [, width]): every border without a colour of its own. Width is in screen pixels.
+    interp.defineNative("map_borders", [s](Args& a) -> va::Value {
+        need(a, 2, 3, "map_borders");
+        mapNamed(*s, a[0]).setBorders(toColor(a[1]), a.size() == 3 ? toInt(a[2]) : 1);
+        return va::Value();
+    });
+    // map_border(map, id, id, color): one border. A nil id is the edge with no region, a nil color resets it.
+    interp.defineNative("map_border", [s](Args& a) -> va::Value {
+        need(a, 4, 4, "map_border");
+        RegionMap& map = mapNamed(*s, a[0]);
+        const int first = mapRegion(map, a[1], true);
+        const int second = mapRegion(map, a[2], true);
+        if (first == second) throw std::runtime_error("map_border needs two different regions");
+        if (a[3].isNil()) {
+            map.resetBorder(first, second);
+        } else {
+            map.setBorder(first, second, toColor(a[3]));
+        }
+        return va::Value();
+    });
+    // map_outline(map, id, color): the whole edge of a region, over its borders. nil removes it.
+    interp.defineNative("map_outline", [s](Args& a) -> va::Value {
+        need(a, 3, 3, "map_outline");
+        RegionMap& map = mapNamed(*s, a[0]);
+        const int index = mapRegion(map, a[1]);
+        if (a[2].isNil()) {
+            map.resetOutline(index);
+        } else {
+            map.setOutline(index, toColor(a[2]));
+        }
+        return va::Value();
+    });
+
     // ---- randomness and time
+    // random() and random_int() give the same numbers every run, which keeps tests repeatable. random_seed() makes
+    // them different every run. random_seed(n) picks one repeatable run.
+    interp.defineNative("random_seed", [s](Args& a) -> va::Value {
+        need(a, 0, 1, "random_seed");
+        if (a.size() == 1) {
+            s->rng.seed(static_cast<uint32_t>(static_cast<int64_t>(a[0].asNum())));
+        } else {
+            std::random_device& device = systemRandom();
+            std::seed_seq seed{device(), device(), device(), device(), device(), device(), device(), device()};
+            s->rng.seed(seed);
+        }
+        return va::Value();
+    });
+    // The same as random() and random_int(), but every number comes from the operating system. No seed affects them.
+    interp.defineNative("true_random", [](Args& a) -> va::Value {
+        need(a, 0, 0, "true_random");
+        return std::uniform_real_distribution<double>(0.0, 1.0)(systemRandom());
+    });
+    interp.defineNative("true_random_int", [](Args& a) -> va::Value {
+        need(a, 2, 2, "true_random_int");
+        return randomBetween(a, "true_random_int", [](int lo, int hi) {
+            return std::uniform_int_distribution<int>(lo, hi)(systemRandom());
+        });
+    });
     interp.defineNative("random_int", [s](Args& a) -> va::Value {
         need(a, 2, 2, "random_int");
-        int lo = toInt(a[0]);
-        int hi = toInt(a[1]);
-        if (hi < lo) throw std::runtime_error("random_int needs lo <= hi");
-        std::uniform_int_distribution<int> dist(lo, hi);
-        return static_cast<double>(dist(s->rng));
+        return randomBetween(a, "random_int", [s](int lo, int hi) {
+            return std::uniform_int_distribution<int>(lo, hi)(s->rng);
+        });
     });
     interp.defineNative("random", [s](Args& a) -> va::Value {
         need(a, 0, 0, "random");

@@ -37,6 +37,14 @@ std::string keyName(XKeyEvent& ev) {
     return "";
 }
 
+// The engine's name for an X mouse button, or "" for the ones it doesn't use.
+std::string buttonName(unsigned button) {
+    if (button == Button1) return "left";
+    if (button == Button2) return "middle";
+    if (button == Button3) return "right";
+    return "";
+}
+
 class X11Platform : public Platform {
 public:
     X11Platform(int windowW, int windowH, bool fullscreen, const std::string& title)
@@ -56,7 +64,8 @@ public:
         XSetWMNormalHints(display_, window_, &hints);
 
         XSelectInput(display_, window_,
-                     KeyPressMask | KeyReleaseMask | StructureNotifyMask | ExposureMask | FocusChangeMask);
+                     KeyPressMask | KeyReleaseMask | StructureNotifyMask | ExposureMask | FocusChangeMask |
+                         ButtonPressMask | ButtonReleaseMask | PointerMotionMask | EnterWindowMask | LeaveWindowMask);
         wmDelete_ = XInternAtom(display_, "WM_DELETE_WINDOW", False);
         wmState_ = XInternAtom(display_, "_NET_WM_STATE", False);
         wmFullscreen_ = XInternAtom(display_, "_NET_WM_STATE_FULLSCREEN", False);
@@ -115,7 +124,33 @@ public:
                     // We won't get key releases for keys still held when the window loses focus,
                     // so forget them: the character stops walking.
                     input.down.clear();
+                    input.mouse.down.clear();
                     break;
+                case MotionNotify:
+                    input.mouse.x = ev.xmotion.x;
+                    input.mouse.y = ev.xmotion.y;
+                    break;
+                case EnterNotify:
+                case LeaveNotify:
+                    input.mouse.x = ev.xcrossing.x;
+                    input.mouse.y = ev.xcrossing.y;
+                    input.mouse.inside = ev.type == EnterNotify;
+                    break;
+                case ButtonPress: {
+                    input.mouse.x = ev.xbutton.x;
+                    input.mouse.y = ev.xbutton.y;
+                    // X reports the wheel as presses of buttons 4 (up) and 5 (down).
+                    if (ev.xbutton.button == Button4) input.mouse.wheel += 1;
+                    if (ev.xbutton.button == Button5) input.mouse.wheel -= 1;
+                    std::string button = buttonName(ev.xbutton.button);
+                    if (!button.empty()) input.mouse.press(button);
+                    break;
+                }
+                case ButtonRelease: {
+                    std::string button = buttonName(ev.xbutton.button);
+                    if (!button.empty()) input.mouse.release(button);
+                    break;
+                }
                 default:
                     break;
             }
