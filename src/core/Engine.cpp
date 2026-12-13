@@ -152,13 +152,9 @@ bool Engine::splashFrame(double progress, const std::string& status) {
 }
 
 void Engine::loadMouseIcon() {
-    const std::string path = gameRoot_ + "/assets/mouse.png";
-    std::error_code ec;
-    if (!std::filesystem::exists(path, ec)) return;
-    if (!readPng(path, mouseIcon_)) {
-        std::cerr << "warning: could not read " << path << "; using the system's pointer\n";
-        return;
-    }
+    // The engine has no "mouse" sprite of its own, so there only is one when the game brought mouse.png.
+    if (!art_.has("mouse")) return;
+    mouseIcon_ = *art_.find("mouse");
     platform_->hidePointer();
     raw_.mouse.wanted = input_.mouse.wanted = true;
 }

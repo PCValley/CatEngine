@@ -1,6 +1,6 @@
 # VaLang reference
 
-VaLang is the scripting language PCValley's game logic is written in. It is dynamically
+VaLang is the scripting language CatEngine games are written in. It is dynamically
 typed, has C-like syntax, and is interpreted by the engine in `src/script/`.
 
 ## Values
@@ -72,14 +72,17 @@ Assignment targets: a name, `arr[i]` or `map.key` / `map["key"]`.
 
 ## Host API (engine functions)
 
-Defined in `src/script/Host.cpp`. Colors are packed numbers from `rgb`/`rgba`.
+Defined in `src/script/Host.cpp`. Colors are packed numbers from `rgb`/`rgba`. [REUSING.md](REUSING.md) shows how to use
+each group, with examples.
 
 - Drawing: `clear(color)`, `fill_rect(x, y, w, h, color)`, `stroke_rect(x, y, w, h, color)`,
-  `draw_sprite(name, x, y [, flipX])`, `sprite_size(name)`,
-  `draw_text(text, x, y, color [, scale])`, `text_width(text [, scale])`
+  `draw_sprite(name, x, y [, flipX [, scale [, turns]]])` (quarter turns clockwise), `sprite_size(name)` (`[w, h]`),
+  `draw_text(text, x, y, color [, scale])`, `text_width(text [, scale])`, `font_set("classic" or "large")`,
+  `font_large()`
 - Color: `rgb(r, g, b)`, `rgba(r, g, b, a)`
 - Input: `key_down(name)` (held), `key_pressed(name)` (went down since the last update). Names are actions (`"e"`, `"esc"`, `"up"`, ...), not physical keys. `key_binding(action)` gives the physical key an action uses, `key_bind(action, key)` changes it, and `key_capture()` returns the next physical key pressed (or `nil`), for rebinding.
-  Names: `a`–`z`, `0`–`9`, `up down left right space tab esc enter f5 f6`.
+  Names: `a`–`z`, `0`–`9`, `up down left right space tab esc enter f5 f6`. The ones that can be rebound are
+  `up down left right e esc f5 q r l`.
 - Mouse: `mouse_x()`, `mouse_y()` in screen pixels, `mouse_inside()` (over the window), `mouse_down(button)` (held),
   `mouse_pressed(button)` and `mouse_released(button)` (since the last update), `mouse_wheel()` (notches since the last
   update, up is positive, a touchpad gives fractions). Buttons are `"left"`, `"middle"` and `"right"`. Read presses
@@ -88,11 +91,22 @@ Defined in `src/script/Host.cpp`. Colors are packed numbers from `rgb`/`rgba`.
   These repeat the same numbers every run until you call `random_seed()` (different every run) or `random_seed(n)`
   (repeats for the same `n`). `true_random()` and `true_random_int(lo, hi)` take every number from the operating system.
 - Region maps: see the table below.
+- Sound: `sfx_define(name, tones)`, `sfx_play(name)`, `music_define(name, bpm, voices)`, `music_play(name)` (`""` stops
+  it), `audio_set(music, sound)` (on or off), `audio_active()`.
+  A tone is `[wave, from Hz, to Hz, seconds, volume [, delay [, vibrato speed, vibrato depth, breath, formant]]]`, a
+  voice is `[wave, volume, steps]`. Waves: 0 square, 1 triangle, 2 noise.
 - Files (relative to the `saves/` folder only): `read_file(name)` (string or nil),
-  `write_file(name, text)` (bool), `file_exists(name)`
+  `write_file(name, text)` (bool), `file_exists(name)`, `list_saves()` (`.txt` names, newest first), `delete_save(name)`
+- Settings: `setting_get(name, fallback)`, `setting_set(name, text)`, `settings_save()`, `first_launch_pending()`,
+  `mark_first_launch_done()`
+- Achievements: `ach_define(id, counter, need)`, `ach_set(counter, n)`, `ach_add(counter, n)`, `ach_get(counter)`,
+  `ach_has(id)`, `ach_count()`, `ach_check()` (the ids unlocked by this call), `ach_reset()`, `ach_unlocked_text()`,
+  `ach_counters_text()`, `ach_load_unlocked(text)`, `ach_load_counters(text)`
+- `platform_name()` is `"windows"` or `"linux"` (also on macOS).
 - `quit()` closes the game after the current frame.
 - Globals: `SCREEN_W` and `SCREEN_H` (the window in pixels), `ZOOM` (the whole-number scale for art and text),
-  `GAME_NAME`, `VERSION`.
+  `GAME_NAME`, `VERSION` (also `GAME_VERSION`), `GAME_BUILD`, `BUILD_DATE`, `ENGINE_VERSION`, `ENGINE_BUILD`,
+  `DEV_BUILD` (bool).
 
 ### Region maps
 

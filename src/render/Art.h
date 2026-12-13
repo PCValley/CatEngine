@@ -18,6 +18,9 @@ public:
     // checkerboard) and a warning, once per name, so the game keeps running with a visible gap.
     const Sprite* find(const std::string& name) const;
 
+    // True if there is a sprite with that name.
+    bool has(const std::string& name) const { return sprites_.count(name) > 0; }
+
     // Loads every .png in `dir` as a sprite named after its file (without extension).
     // These replace the generated sprite with the same name. Returns how many were loaded.
     int loadDirectory(const std::string& dir);
