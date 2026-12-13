@@ -79,6 +79,7 @@ game/
   assets/
     sprites/*.png    optional: replaces a built-in sprite of the same name
     maps/*.png       optional: region maps, loaded with map_load
+    mouse.png        optional: the game's own mouse icon
 ```
 
 `main.va` defines these functions. The engine calls them itself:
@@ -127,6 +128,11 @@ Sprites are looked up by name. The engine has built-in procedural sprites in
 built-in one. To make your own sprites, add PNG files, or add a generator in `Art.cpp`.
 
 ## 4. The mouse and region maps
+
+To give the game its own mouse icon, save it as `assets/mouse.png`. The engine then hides the system's pointer over
+the window and draws this one instead, also on the start-up screens. The top left pixel is the one that points, so
+start the arrow's tip there. The icon is scaled with `ZOOM` like the rest of the art: 12 to 16 pixels is a usual size.
+Without the file, the game has the system's pointer.
 
 A region map is a picture where every region (a country, a province) is painted in one flat colour of its own.
 See-through pixels belong to no region, which suits the sea. Save it as `assets/maps/world.png`, without smoothing:

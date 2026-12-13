@@ -68,6 +68,8 @@ public:
     virtual bool fixedStep() const { return false; }
     // Switches the window between windowed and fullscreen. No-op where that makes no sense.
     virtual void toggleFullscreen() {}
+    // Hides the system's pointer over the window, for a game that has its own. Call it before the first poll.
+    virtual void hidePointer() {}
     // Current size of the drawing area in pixels. The framebuffer is always this size.
     virtual void windowSize(int& w, int& h) const = 0;
 };

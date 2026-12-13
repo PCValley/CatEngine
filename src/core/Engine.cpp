@@ -147,8 +147,28 @@ bool Engine::splashFrame(double progress, const std::string& status) {
     const int barY = h * 3 / 5 + 14 * z;
     canvas_.fillRect(barX, barY, barW, 5 * z, rgb(40, 44, 60));
     canvas_.fillRect(barX, barY, static_cast<int>(barW * std::clamp(progress, 0.0, 1.0)), 5 * z, rgb(255, 220, 120));
-    platform_->present(canvas_);
+    showFrame();
     return true;
+}
+
+void Engine::loadMouseIcon() {
+    const std::string path = gameRoot_ + "/assets/mouse.png";
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec)) return;
+    if (!readPng(path, mouseIcon_)) {
+        std::cerr << "warning: could not read " << path << "; using the system's pointer\n";
+        return;
+    }
+    platform_->hidePointer();
+    raw_.mouse.wanted = input_.mouse.wanted = true;
+}
+
+void Engine::showFrame() {
+    // The icon goes over everything else. Its top left pixel is the one that points.
+    if (mouseIcon_.w > 0 && raw_.mouse.inside) {
+        canvas_.blit(mouseIcon_, raw_.mouse.x, raw_.mouse.y, false, zoomFor(canvas_.width(), canvas_.height()));
+    }
+    platform_->present(canvas_);
 }
 
 void Engine::boot() {
@@ -175,7 +195,7 @@ void Engine::drawGameLogo() {
     const int tw = Canvas::textWidth(title, size);
     canvas_.drawText(title, (w - tw) / 2, h / 2 - 14 * z, rgb(255, 220, 120), size);
     canvas_.fillRect((w - tw) / 2, h / 2 + 12 * z, tw, 2 * z, rgb(255, 220, 120));
-    platform_->present(canvas_);
+    showFrame();
 }
 
 void Engine::drawCatEngineLogo() {
@@ -193,7 +213,7 @@ void Engine::drawCatEngineLogo() {
     frame.pixels = logo.pixels();
     canvas_.clear(rgba(0, 0, 0, 255));
     canvas_.blit(frame, (w - side * z) / 2, (h - side * z) / 2, false, z);
-    platform_->present(canvas_);
+    showFrame();
 }
 
 // The start-up sequence. The game boots on a background thread while the game's logo plays. Once the
@@ -275,6 +295,7 @@ int Engine::run() {
         return 1;
     }
 
+    loadMouseIcon();
     if (options_.headless) {
         // Tests and screenshots boot at once, with no start-up sequence.
         boot();
@@ -335,7 +356,7 @@ int Engine::run() {
         if (error_.empty()) callHook("draw", {});
         if (!error_.empty()) drawError(error_);
 
-        platform_->present(canvas_);
+        showFrame();
         if (host_.quit) break;
 
         // Real windows: wait out the rest of the frame, so the game draws at most 60 frames a second.

@@ -164,6 +164,17 @@ public:
         h = winH_;
     }
 
+    void hidePointer() override {
+        // X has no "no pointer", so this is a pointer with nothing in it.
+        const char nothing[1] = {0};
+        Pixmap empty = XCreateBitmapFromData(display_, window_, nothing, 1, 1);
+        XColor black{};
+        Cursor cursor = XCreatePixmapCursor(display_, empty, empty, &black, &black, 0, 0);
+        XDefineCursor(display_, window_, cursor);
+        XFreeCursor(display_, cursor);  // the window keeps it until it closes
+        XFreePixmap(display_, empty);
+    }
+
     void toggleFullscreen() override {
         // _NET_WM_STATE_TOGGLE = 2, sent to the root window so the window manager applies it.
         XEvent ev{};

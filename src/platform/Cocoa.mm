@@ -61,10 +61,12 @@ std::string keyName(NSEvent* ev) {
 // The view that shows the canvas. It also receives the keyboard, since it is the window's first responder.
 @interface PVView : NSView
 - (instancetype)initWithFrame:(NSRect)frame state:(pv::WindowState*)state;
+- (void)hidePointer;
 @end
 
 @implementation PVView {
     pv::WindowState* state_;
+    NSCursor* blank_;  // set once the game draws its own pointer
 }
 
 - (instancetype)initWithFrame:(NSRect)frame state:(pv::WindowState*)state {
@@ -78,6 +80,16 @@ std::string keyName(NSEvent* ev) {
 
 - (BOOL)acceptsFirstResponder {
     return YES;
+}
+
+- (void)hidePointer {
+    // A pointer with nothing in it, shown over the view only.
+    blank_ = [[NSCursor alloc] initWithImage:[[NSImage alloc] initWithSize:NSMakeSize(16, 16)] hotSpot:NSZeroPoint];
+    [[self window] invalidateCursorRectsForView:self];
+}
+
+- (void)resetCursorRects {
+    if (blank_) [self addCursorRect:[self bounds] cursor:blank_];
 }
 
 // Asks for a message when the pointer enters or leaves the view.
@@ -109,7 +121,11 @@ std::string keyName(NSEvent* ev) {
     state_->mouse.inside = false;
 }
 
-- (void)mouseMoved:(NSEvent*)event { [self moveMouse:event]; }
+- (void)mouseMoved:(NSEvent*)event {
+    [self moveMouse:event];
+    // A window that opens under the pointer gets no "entered" message.
+    state_->mouse.inside = NSPointInRect([self convertPoint:[event locationInWindow] fromView:nil], [self bounds]);
+}
 - (void)mouseDragged:(NSEvent*)event { [self moveMouse:event]; }
 - (void)rightMouseDragged:(NSEvent*)event { [self moveMouse:event]; }
 - (void)otherMouseDragged:(NSEvent*)event { [self moveMouse:event]; }
@@ -276,6 +292,10 @@ public:
         h = static_cast<int>(bounds.size.height * scale);
         if (w < 1) w = 1;
         if (h < 1) h = 1;
+    }
+
+    void hidePointer() override {
+        [view_ hidePointer];
     }
 
     void toggleFullscreen() override {

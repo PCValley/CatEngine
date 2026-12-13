@@ -54,6 +54,10 @@ private:
     void callHook(const char* name, std::vector<va::Value> args);
     // Matches the framebuffer and the script globals SCREEN_W, SCREEN_H and ZOOM to the window.
     void syncToWindow();
+    // Uses the game's own mouse icon, if it has an assets/mouse.png.
+    void loadMouseIcon();
+    // Puts the finished canvas on screen, with the game's mouse icon over it.
+    void showFrame();
     // Draws one frame of the loading screen. Returns false when the window was closed.
     bool splashFrame(double progress, const std::string& status);
     // The start-up sequence in a window: the game's logo, the loading screen if the game is still
@@ -74,6 +78,7 @@ private:
     EngineOptions options_;
     Canvas canvas_;
     Art art_;
+    Sprite mouseIcon_;  // empty when the game uses the system's pointer
     Input raw_;    // what the platform reports: physical keys and gamepad names
     Input input_;  // what scripts read: action names, mapped through input_.binds
     Audio audio_;

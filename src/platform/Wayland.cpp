@@ -131,6 +131,8 @@ public:
         h = winH_;
     }
 
+    void hidePointer() override { pointerHidden_ = true; }
+
     void toggleFullscreen() override {
         if (!toplevel_) return;
         if (fullscreen_) {
@@ -172,7 +174,7 @@ private:
     // Starts listening to the mouse, if there is one. Nothing happens if it is listening already.
     void listenToPointer() {
         if (pointer_ || !hasPointer_ || !seat_) return;
-        makeCursor();
+        if (!pointerHidden_) makeCursor();
         static const wl_pointer_listener kListener = [] {
             wl_pointer_listener l{};  // events from newer protocol versions than the seat's are never sent
             l.enter = onPointerEnter;
@@ -307,7 +309,8 @@ private:
     static void onPointerEnter(void* data, wl_pointer* pointer, uint32_t serial, wl_surface*, wl_fixed_t x,
                                wl_fixed_t y) {
         auto* p = static_cast<WaylandPlatform*>(data);
-        if (p->cursorSurface_) wl_pointer_set_cursor(pointer, serial, p->cursorSurface_, 0, 0);
+        // Setting no surface hides the pointer.
+        if (p->cursorSurface_ || p->pointerHidden_) wl_pointer_set_cursor(pointer, serial, p->cursorSurface_, 0, 0);
         p->movePointer(x, y);
         if (p->input_) p->input_->mouse.inside = true;
     }
@@ -415,6 +418,7 @@ private:
     wl_surface* cursorSurface_ = nullptr;
     wl_buffer* cursorBuffer_ = nullptr;
     bool hasPointer_ = false;
+    bool pointerHidden_ = false;
     int axisNotches_ = 0;
     double axisDistance_ = 0;
     wl_surface* surface_ = nullptr;

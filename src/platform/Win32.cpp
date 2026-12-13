@@ -119,6 +119,8 @@ public:
         fullscreen_ = !fullscreen_;
     }
 
+    void hidePointer() override { pointerHidden_ = true; }
+
     void windowSize(int& w, int& h) const override {
         w = winW_;
         h = winH_;
@@ -189,6 +191,11 @@ private:
                 }
                 return 0;
             }
+            case WM_SETCURSOR:
+                // Only over the drawing area: the frame keeps its resize arrows.
+                if (!pointerHidden_ || LOWORD(lp) != HTCLIENT) return DefWindowProcA(hwnd, msg, wp, lp);
+                SetCursor(nullptr);
+                return TRUE;
             case WM_MOUSELEAVE:
                 if (input_) input_->mouse.inside = false;
                 return 0;
@@ -221,6 +228,7 @@ private:
     int winH_ = 0;
     bool closed_ = false;
     bool fullscreen_ = false;
+    bool pointerHidden_ = false;
     RECT savedRect_{};
     Input* input_ = nullptr;  // set only while poll() dispatches messages
     Gamepad gamepad_;
