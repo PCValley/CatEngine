@@ -1,5 +1,6 @@
 #include "core/GameInfo.h"
 #include "platform/Gamepad.h"
+#include "platform/KeyPlace.h"
 #include "platform/Platform.h"
 
 #include <X11/XKBlib.h>
@@ -37,6 +38,7 @@ std::string keyName(XKeyEvent& ev) {
     if (sym >= 0x20 && sym < 0x7f && std::isalnum(static_cast<int>(sym))) {
         return std::string(1, static_cast<char>(std::tolower(static_cast<int>(sym))));
     }
+    if (sym >= 0x80 && ev.keycode >= 8) return keyAtPlace(ev.keycode - 8);  // not a Latin letter
     return "";
 }
 

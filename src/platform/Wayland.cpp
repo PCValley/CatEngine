@@ -17,14 +17,16 @@
 
 #include "core/GameInfo.h"
 #include "platform/Gamepad.h"
+#include "platform/KeyPlace.h"
 #include "xdg-shell-client-protocol.h"
 
 namespace pv {
 
 namespace {
 
-// Maps an xkb keysym to the engine's key name. Returns "" for keys we don't use.
-std::string keyName(xkb_keysym_t sym) {
+// Maps an xkb keysym to the engine's key name. `code` is the kernel's code of the same key. Returns "" for keys we
+// don't use.
+std::string keyName(xkb_keysym_t sym, uint32_t code) {
     switch (sym) {
         case XKB_KEY_Up: return "up";
         case XKB_KEY_Down: return "down";
@@ -43,6 +45,7 @@ std::string keyName(xkb_keysym_t sym) {
     if ((sym >= 'a' && sym <= 'z') || (sym >= '0' && sym <= '9')) {
         return std::string(1, static_cast<char>(sym));
     }
+    if (sym >= 0x80) return keyAtPlace(code);  // not a Latin letter
     return "";
 }
 
@@ -386,7 +389,7 @@ private:
         auto* p = static_cast<WaylandPlatform*>(data);
         if (!p->xkbState_ || !p->input_) return;
         // Wayland key codes are offset by 8 from xkb key codes.
-        std::string name = keyName(xkb_state_key_get_one_sym(p->xkbState_, key + 8));
+        std::string name = keyName(xkb_state_key_get_one_sym(p->xkbState_, key + 8), key);
         if (name.empty()) return;
         if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
             if (p->input_->down.insert(name).second) p->input_->pressed.insert(name);
