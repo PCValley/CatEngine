@@ -15,6 +15,8 @@ struct GameInfo {
     std::string name;
     std::string logo;
     std::string saveFolder;         // a folder name, or an absolute path
+    std::string appId;              // the name in lowercase with only its letters and digits. Linux desktops match the
+                                    // window to the game's .desktop file by it
     bool saveFolderChosen = false;  // false when saveFolder was worked out from the name
 };
 

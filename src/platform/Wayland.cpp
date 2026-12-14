@@ -15,6 +15,7 @@
 #include <xkbcommon/xkbcommon-keysyms.h>
 #include <xkbcommon/xkbcommon.h>
 
+#include "core/GameInfo.h"
 #include "platform/Gamepad.h"
 #include "xdg-shell-client-protocol.h"
 
@@ -75,6 +76,8 @@ public:
         toplevel_ = xdg_surface_get_toplevel(xdgSurface_);
         xdg_toplevel_add_listener(toplevel_, &kToplevelListener, this);
         xdg_toplevel_set_title(toplevel_, title.c_str());
+        // The desktop shows the icon from the .desktop file with this name.
+        xdg_toplevel_set_app_id(toplevel_, gameInfo().appId.c_str());
         if (fullscreen) {
             xdg_toplevel_set_fullscreen(toplevel_, nullptr);
             fullscreen_ = true;

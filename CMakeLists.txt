@@ -17,8 +17,12 @@ if(NOT PV_ENGINE_BUILD)
     set(PV_ENGINE_BUILD "0")
 endif()
 
-find_package(X11)
-find_package(PNG)
+# macOS has its own window and the engine's own PNG reader. A library from Homebrew would have to be on every player's
+# Mac too.
+if(NOT APPLE)
+    find_package(X11)
+    find_package(PNG)
+endif()
 
 # Sound goes through PulseAudio when its client library is installed. Windows uses its own audio
 # API, so it needs nothing extra.
@@ -84,7 +88,7 @@ if(PNG_FOUND)
     target_link_libraries(catengine PRIVATE PNG::PNG)
     target_compile_definitions(catengine PRIVATE PV_HAVE_PNG=1)
 else()
-    message(STATUS "CatEngine: libpng not found, using the built-in PNG reader")
+    message(STATUS "CatEngine: using the built-in PNG reader")
 endif()
 
 # The Wayland protocol code is generated from the xdg-shell description in protocols/.
@@ -109,10 +113,11 @@ endif()
 
 # macOS has its own window (Cocoa) and sound (Core Audio), so the X11 files are left out there.
 if(APPLE)
-    target_sources(catengine PRIVATE src/platform/Cocoa.mm src/platform/NoX11.cpp)
-    set_source_files_properties(src/platform/Cocoa.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-    target_link_libraries(catengine PRIVATE "-framework Cocoa" "-framework QuartzCore" "-framework AudioToolbox")
-    message(STATUS "CatEngine: macOS window and Core Audio")
+    target_sources(catengine PRIVATE src/platform/Cocoa.mm src/platform/GamepadMac.mm src/platform/NoX11.cpp)
+    set_source_files_properties(src/platform/Cocoa.mm src/platform/GamepadMac.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_link_libraries(catengine PRIVATE "-framework Cocoa" "-framework QuartzCore" "-framework AudioToolbox"
+        "-framework GameController")
+    message(STATUS "CatEngine: macOS window, Core Audio and Game Controller")
 elseif(X11_FOUND)
     target_sources(catengine PRIVATE src/platform/X11.cpp)
     target_include_directories(catengine PRIVATE ${X11_INCLUDE_DIR})

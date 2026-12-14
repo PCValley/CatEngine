@@ -57,7 +57,8 @@ GameInfo resolve(const Chosen& c) {
     GameInfo info;
     info.name = c.name;
     info.logo = c.logo.empty() ? capitals(c.name) : c.logo;
-    info.saveFolder = c.folder.empty() ? folderFor(c.name) : c.folder;
+    info.appId = folderFor(c.name);
+    info.saveFolder = c.folder.empty() ? info.appId : c.folder;
     info.saveFolderChosen = !c.folder.empty();
     return info;
 }

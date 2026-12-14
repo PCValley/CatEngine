@@ -70,6 +70,9 @@ public:
     virtual void toggleFullscreen() {}
     // Hides the system's pointer over the window, for a game that has its own. Call it before the first poll.
     virtual void hidePointer() {}
+    // The window's icon, for the taskbar. Only X11 takes it from the running program. Wayland desktops read it from the
+    // game's .desktop file, and Windows and macOS from the program itself.
+    virtual void setIcon(const Sprite& icon) { (void)icon; }
     // Current size of the drawing area in pixels. The framebuffer is always this size.
     virtual void windowSize(int& w, int& h) const = 0;
 };

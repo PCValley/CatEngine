@@ -7,6 +7,7 @@ are written in VaLang, a small language the engine runs.
 |---|---|
 | A window on Linux (X11 and Wayland), Windows and macOS | [1](#1-put-the-engine-next-to-your-game) |
 | Your own game name, logo text and save folder | [1](#name-and-save-folder) |
+| Your own icon in the taskbar | [1](#icon) |
 | Sharp pixel art at any window size, sprites, two fonts with Latin, Cyrillic and Baltic letters | [3](#3-drawing) |
 | Keyboard and gamepad, with keys the player can change | [4](#4-keyboard-and-gamepad) |
 | Mouse, with your own mouse icon | [5](#5-mouse) |
@@ -72,7 +73,7 @@ cmake --build build
 `src/main.cpp` is the launcher: it reads the launch options and runs `pv::Engine`. It works for any game as it is. You
 can also write your own `main()` that fills in `pv::EngineOptions` and calls `pv::Engine(options).run()`.
 
-libpng is optional. Without it the engine reads PNG files itself, which covers everything but interlaced and 16-bit
+libpng is optional, and not used on macOS. Without it the engine reads PNG files itself, which covers everything but interlaced and 16-bit
 ones.
 
 ### Name and save folder
@@ -93,6 +94,35 @@ The save folder is a plain folder name or an absolute path:
 Changing the name or the folder of a released game hides the saves players already have, so choose them early.
 `EngineOptions` has the same settings as `gameName`, `gameLogo` and `saveFolder`, which win over the definitions.
 
+### Icon
+
+Each system takes the taskbar icon from a different place:
+
+| System | Where the icon comes from |
+|---|---|
+| Linux, X11 | `assets/sprites/icon.png` in your game folder. 256x256 is a good size |
+| Linux, Wayland | The game's `.desktop` file. Name the file after the game name in lowercase, letters and digits only: `mygame.desktop` for "My Game" |
+| Windows | Icon number 1 inside the `.exe` |
+| macOS | The `.icns` file of the `.app` |
+
+For Windows, put an `.ico` file and a one-line `mygame.rc` in your project, and add it to the program:
+
+```
+1 ICON "mygame.ico"
+```
+
+```cmake
+if(WIN32)
+    enable_language(RC)
+    target_sources(mygame PRIVATE mygame.rc)
+endif()
+```
+
+On macOS, build the program as a bundle (`MACOSX_BUNDLE`) with the `.icns` file and your `game` folder in
+`Contents/Resources`. PCValley does all of this, and can be copied from: see its
+[`CMakeLists.txt`](https://github.com/PCValley/PCValley/blob/main/CMakeLists.txt) and
+[`packaging/`](https://github.com/PCValley/PCValley/tree/main/packaging).
+
 ### Versions
 
 `PV_VERSION`, `PV_GAME_BUILD` and `PV_BUILD_DATE` reach your scripts as `GAME_VERSION`, `GAME_BUILD` and `BUILD_DATE`,
@@ -101,7 +131,8 @@ for an About screen. `ENGINE_VERSION` and `ENGINE_BUILD` are the engine's own. F
 
 ## 2. Make the game folder
 
-The engine looks for a folder called `game` next to the program or one level up, or the one given with `--game`:
+The engine looks for a folder called `game` next to the program or one level up, in `Contents/Resources` of a macOS
+`.app`, or the one given with `--game`:
 
 ```
 game/
@@ -111,6 +142,7 @@ game/
   assets/
     sprites/*.png    optional: your sprites, used by file name
     sprites/mouse.png    optional: your own mouse icon (section 5)
+    sprites/icon.png     optional: the window's icon on Linux (section 1)
     maps/*.png       optional: region maps (section 6)
 ```
 

@@ -41,13 +41,17 @@ std::string keyName(WPARAM vk) {
 class Win32Platform : public Platform {
 public:
     Win32Platform(int w, int h, bool fullscreen, const std::string& title) {
-        WNDCLASSA cls{};
+        WNDCLASSEXA cls{};
+        cls.cbSize = sizeof cls;
         cls.lpfnWndProc = &Win32Platform::wndProc;
         cls.hInstance = GetModuleHandleA(nullptr);
         cls.lpszClassName = kClassName;
         cls.hCursor = LoadCursorA(nullptr, IDC_ARROW);
+        // Icon number 1 is built into the .exe by the game's .rc file. Without one, Windows shows its standard icon.
+        cls.hIcon = icon(cls.hInstance, SM_CXICON, SM_CYICON);
+        cls.hIconSm = icon(cls.hInstance, SM_CXSMICON, SM_CYSMICON);
         // Registering twice fails, which is harmless: the class is already there.
-        RegisterClassA(&cls);
+        RegisterClassExA(&cls);
 
         // The size asked for is the drawing area, so the frame is added around it.
         RECT rect{0, 0, w, h};
@@ -127,6 +131,11 @@ public:
     }
 
 private:
+    static HICON icon(HINSTANCE program, int widthMetric, int heightMetric) {
+        return static_cast<HICON>(LoadImageA(program, MAKEINTRESOURCEA(1), IMAGE_ICON, GetSystemMetrics(widthMetric),
+                                             GetSystemMetrics(heightMetric), LR_DEFAULTCOLOR));
+    }
+
     static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (msg == WM_NCCREATE) {
             // The platform object passed to CreateWindowEx is kept on the window for later messages.

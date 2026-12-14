@@ -1,13 +1,16 @@
+#include "core/GameInfo.h"
 #include "platform/Gamepad.h"
 #include "platform/Platform.h"
 
 #include <X11/XKBlib.h>
+#include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
 
 #include <cctype>
 #include <cstring>
+#include <string>
 #include <vector>
 
 namespace pv {
@@ -62,6 +65,10 @@ public:
         hints.min_width = 320;
         hints.min_height = 180;
         XSetWMNormalHints(display_, window_, &hints);
+        // Desktops match the window to the game's .desktop file by this name.
+        std::string name = gameInfo().appId;
+        XClassHint classHint{name.data(), name.data()};
+        XSetClassHint(display_, window_, &classHint);
 
         XSelectInput(display_, window_,
                      KeyPressMask | KeyReleaseMask | StructureNotifyMask | ExposureMask | FocusChangeMask |
@@ -173,6 +180,16 @@ public:
         XDefineCursor(display_, window_, cursor);
         XFreeCursor(display_, cursor);  // the window keeps it until it closes
         XFreePixmap(display_, empty);
+    }
+
+    void setIcon(const Sprite& icon) override {
+        // The width, the height, then the pixels as 0xAARRGGBB. X wants an array of longs, also where a long is 64 bits.
+        std::vector<unsigned long> data = {static_cast<unsigned long>(icon.w), static_cast<unsigned long>(icon.h)};
+        data.insert(data.end(), icon.pixels.begin(), icon.pixels.end());
+        XChangeProperty(display_, window_, XInternAtom(display_, "_NET_WM_ICON", False), XA_CARDINAL, 32,
+                        PropModeReplace, reinterpret_cast<const unsigned char*>(data.data()),
+                        static_cast<int>(data.size()));
+        XFlush(display_);
     }
 
     void toggleFullscreen() override {

@@ -31,8 +31,10 @@ constexpr int kAxisY1 = 1;
 constexpr int kHatX = 6;
 constexpr int kHatY = 7;
 
+#ifndef __APPLE__
 // Retry opening the controller about every two seconds (poll runs at 60 Hz).
 constexpr int kRetryFrames = 120;
+#endif
 
 }  // namespace
 
@@ -137,14 +139,26 @@ void Gamepad::poll(Input& input) {
     }
 #elif defined(_WIN32)
     pollXInput(input);
+#elif defined(__APPLE__)
+    pollGameController(input);
 #else
     (void)input;
 #endif
 }
 
+#if defined(_WIN32) || defined(__APPLE__)
+void Gamepad::setHeld(const std::vector<std::string>& now, Input& input) {
+    for (const std::string& key : now) {
+        if (std::find(held_.begin(), held_.end(), key) == held_.end()) setKey(key.c_str(), true, input);
+    }
+    for (const std::string& key : held_) {
+        if (std::find(now.begin(), now.end(), key) == now.end()) setKey(key.c_str(), false, input);
+    }
+    held_ = now;
+}
+#endif
+
 #ifdef _WIN32
-// XInput reports each controller's current state rather than events, so this compares the
-// state with the last poll to find the presses and releases.
 void Gamepad::pollXInput(Input& input) {
     if (xinputSlot_ < 0) {
         // Looking for a controller is slow, so it's done only every couple of seconds.
@@ -170,8 +184,7 @@ void Gamepad::pollXInput(Input& input) {
         xinputSlot_ = -1;
         retryCountdown_ = kRetryFrames;
         input.padStyle.clear();
-        for (const std::string& key : held_) setKey(key.c_str(), false, input);
-        held_.clear();
+        setHeld({}, input);
         return;
     }
 
@@ -190,13 +203,7 @@ void Gamepad::pollXInput(Input& input) {
     if (pad.sThumbLY > kDeadzone || (b & XINPUT_GAMEPAD_DPAD_UP)) now.push_back("up");
     if (pad.sThumbLY < -kDeadzone || (b & XINPUT_GAMEPAD_DPAD_DOWN)) now.push_back("down");
 
-    for (const std::string& key : now) {
-        if (std::find(held_.begin(), held_.end(), key) == held_.end()) setKey(key.c_str(), true, input);
-    }
-    for (const std::string& key : held_) {
-        if (std::find(now.begin(), now.end(), key) == now.end()) setKey(key.c_str(), false, input);
-    }
-    held_ = now;
+    setHeld(now, input);
 }
 #endif
 

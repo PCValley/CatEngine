@@ -5,7 +5,7 @@ scaled to the window with whole-number zoom, so the art stays sharp. Game logic 
 small scripting language that the engine runs for you. Saves, settings, sound and input are built in.
 
 - **Window and input:** X11, Wayland, Win32 (Windows) and Cocoa (macOS). Keyboard, mouse and gamepad. Gamepad input
-  is read through the Linux joystick interface and XInput on Windows.
+  is read through the Linux joystick interface, XInput on Windows and the Game Controller framework on macOS.
 - **Sound:** a chiptune synthesiser that makes music and effects from data, with no sound files. Output
   through PulseAudio, Windows wave output and Core Audio.
 - **Art:** built-in procedural sprites, with PNG overrides from the game's `assets/sprites/` folder.
@@ -21,7 +21,8 @@ this engine was written for.
 ## Building the library
 
 You need CMake 3.16 or newer and a C++17 compiler. On Linux, the X11 and libpng development packages give
-windows and PNG sprites; PulseAudio, Wayland and xkbcommon are optional. On macOS, libpng comes from Homebrew.
+windows and PNG sprites; PulseAudio, Wayland and xkbcommon are optional. macOS needs nothing
+besides the Xcode command line tools.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release

@@ -50,11 +50,12 @@ std::unordered_set<std::string> mapKeys(const std::unordered_set<std::string>& r
 constexpr double kStep = 1.0 / 60.0;  // seconds per game update
 constexpr int kMaxStepsPerFrame = 5;  // avoid a spiral of death after a long stall
 // The game folder: --game if given, otherwise "game" next to the program (or one level up,
-// for a build/ folder inside the project). Falls back to "game" in the current folder.
+// for a build/ folder inside the project). In a macOS .app it is in Contents/Resources. Falls back to "game" in the current folder.
 std::string findGameFolder(const std::string& exePath, const std::string& explicitDir) {
     if (!explicitDir.empty()) return explicitDir;
     std::filesystem::path exeDir = std::filesystem::absolute(exePath.empty() ? "." : exePath).parent_path();
-    const std::filesystem::path candidates[] = {exeDir / "game", exeDir / ".." / "game", std::filesystem::path("game")};
+    const std::filesystem::path candidates[] = {exeDir / "game", exeDir / ".." / "game",
+                                                exeDir / ".." / "Resources" / "game", std::filesystem::path("game")};
     for (const auto& candidate : candidates) {
         if (std::filesystem::is_directory(candidate / "scripts")) return candidate.lexically_normal().string();
     }
@@ -149,6 +150,11 @@ bool Engine::splashFrame(double progress, const std::string& status) {
     canvas_.fillRect(barX, barY, static_cast<int>(barW * std::clamp(progress, 0.0, 1.0)), 5 * z, rgb(255, 220, 120));
     showFrame();
     return true;
+}
+
+void Engine::loadWindowIcon() {
+    // Like the mouse icon, there only is one when the game brought icon.png.
+    if (art_.has("icon")) platform_->setIcon(*art_.find("icon"));
 }
 
 void Engine::loadMouseIcon() {
@@ -291,6 +297,7 @@ int Engine::run() {
         return 1;
     }
 
+    loadWindowIcon();
     loadMouseIcon();
     if (options_.headless) {
         // Tests and screenshots boot at once, with no start-up sequence.

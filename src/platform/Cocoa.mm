@@ -1,5 +1,6 @@
 // The macOS window: one Cocoa window whose view shows the engine's canvas, and the keyboard.
 // Sound is in audio/AudioOutput.cpp (Core Audio). Built only on macOS, by engine/CMakeLists.txt.
+#include "core/GameInfo.h"
 #include "platform/Gamepad.h"
 #include "platform/Platform.h"
 
@@ -27,6 +28,49 @@ struct WindowState {
     bool focusLost = false;
 };
 
+// The letter or digit printed on a US keyboard at this key's place, or 0. Same codes as in keyName().
+char keyAtPlace(unsigned short code) {
+    switch (code) {
+        case 0: return 'a';
+        case 11: return 'b';
+        case 8: return 'c';
+        case 2: return 'd';
+        case 14: return 'e';
+        case 3: return 'f';
+        case 5: return 'g';
+        case 4: return 'h';
+        case 34: return 'i';
+        case 38: return 'j';
+        case 40: return 'k';
+        case 37: return 'l';
+        case 46: return 'm';
+        case 45: return 'n';
+        case 31: return 'o';
+        case 35: return 'p';
+        case 12: return 'q';
+        case 15: return 'r';
+        case 1: return 's';
+        case 17: return 't';
+        case 32: return 'u';
+        case 9: return 'v';
+        case 13: return 'w';
+        case 7: return 'x';
+        case 16: return 'y';
+        case 6: return 'z';
+        case 29: return '0';
+        case 18: return '1';
+        case 19: return '2';
+        case 20: return '3';
+        case 21: return '4';
+        case 23: return '5';
+        case 22: return '6';
+        case 26: return '7';
+        case 28: return '8';
+        case 25: return '9';
+        default: return 0;
+    }
+}
+
 // Maps a macOS key event to the engine's key name. Returns "" for keys the game doesn't use.
 // The codes are the Carbon virtual key codes, which macOS still uses for keyCode.
 std::string keyName(NSEvent* ev) {
@@ -51,6 +95,10 @@ std::string keyName(NSEvent* ev) {
         unichar c = [chars characterAtIndex:0];
         if (c >= 'A' && c <= 'Z') c = static_cast<unichar>(c - 'A' + 'a');
         if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) return std::string(1, static_cast<char>(c));
+        // A Cyrillic or Greek layout has no Latin letters, so there the key's place decides.
+        if (c >= 0x80) {
+            if (char place = keyAtPlace([ev keyCode])) return std::string(1, place);
+        }
     }
     return "";
 }
@@ -167,6 +215,8 @@ std::string keyName(NSEvent* ev) {
 }
 
 - (void)keyDown:(NSEvent*)event {
+    // Cmd with a key is a menu shortcut. macOS sends no key-up for it, so the game would think the key stays held.
+    if ([event modifierFlags] & NSEventModifierFlagCommand) return;
     std::string key = pv::keyName(event);
     if (!key.empty()) state_->keys.push_back({key, true});
 }
@@ -205,8 +255,64 @@ std::string keyName(NSEvent* ev) {
 
 @end
 
+// Hears about Quit: from the menu, Cmd+Q or the Dock.
+@interface PVAppDelegate : NSObject <NSApplicationDelegate>
+- (instancetype)initWithState:(pv::WindowState*)state;
+@end
+
+@implementation PVAppDelegate {
+    pv::WindowState* state_;
+}
+
+- (instancetype)initWithState:(pv::WindowState*)state {
+    self = [super init];
+    if (self) state_ = state;
+    return self;
+}
+
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)sender {
+    // Like the close button: the game stops by itself, which closes its window and sound in order.
+    state_->closed = true;
+    return NSTerminateCancel;
+}
+
+- (BOOL)applicationSupportsSecureRestorableState:(NSApplication*)app {
+    return YES;
+}
+
+@end
+
 namespace pv {
 namespace {
+
+// The menu bar: the game's own menu with Hide and Quit, and a Window menu. macOS takes Cmd+Q and the rest from here.
+void makeMenus() {
+    NSString* name = [NSString stringWithUTF8String:gameInfo().name.c_str()];
+    NSMenu* bar = [[NSMenu alloc] init];
+
+    NSMenu* app = [[NSMenu alloc] initWithTitle:name];
+    [app addItemWithTitle:[@"Hide " stringByAppendingString:name] action:@selector(hide:) keyEquivalent:@"h"];
+    NSMenuItem* others = [app addItemWithTitle:@"Hide Others"
+                                        action:@selector(hideOtherApplications:)
+                                 keyEquivalent:@"h"];
+    [others setKeyEquivalentModifierMask:NSEventModifierFlagOption | NSEventModifierFlagCommand];
+    [app addItemWithTitle:@"Show All" action:@selector(unhideAllApplications:) keyEquivalent:@""];
+    [app addItem:[NSMenuItem separatorItem]];
+    [app addItemWithTitle:[@"Quit " stringByAppendingString:name] action:@selector(terminate:) keyEquivalent:@"q"];
+    NSMenuItem* appItem = [[NSMenuItem alloc] init];
+    [appItem setSubmenu:app];
+    [bar addItem:appItem];
+
+    NSMenu* window = [[NSMenu alloc] initWithTitle:@"Window"];
+    [window addItemWithTitle:@"Minimize" action:@selector(performMiniaturize:) keyEquivalent:@"m"];
+    [window addItemWithTitle:@"Close" action:@selector(performClose:) keyEquivalent:@"w"];
+    NSMenuItem* windowItem = [[NSMenuItem alloc] init];
+    [windowItem setSubmenu:window];
+    [bar addItem:windowItem];
+
+    [NSApp setMainMenu:bar];
+    [NSApp setWindowsMenu:window];
+}
 
 class CocoaPlatform : public Platform {
 public:
@@ -214,6 +320,9 @@ public:
         @autoreleasepool {
             [NSApplication sharedApplication];
             [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+            appDelegate_ = [[PVAppDelegate alloc] initWithState:&state_];
+            [NSApp setDelegate:appDelegate_];
+            makeMenus();
             const NSWindowStyleMask style = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                                             NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
             window_ = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, windowW, windowH)
@@ -221,6 +330,8 @@ public:
                                                     backing:NSBackingStoreBuffered
                                                       defer:NO];
             if (!window_) return;
+            // window_ owns the window. Without this, closing it would release it a second time.
+            [window_ setReleasedWhenClosed:NO];
             [window_ setTitle:[NSString stringWithUTF8String:title.c_str()]];
             delegate_ = [[PVWindowDelegate alloc] initWithState:&state_];
             [window_ setDelegate:delegate_];
@@ -231,12 +342,17 @@ public:
             [window_ center];
             [NSApp finishLaunching];
             [window_ makeKeyAndOrderFront:nil];
-            [NSApp activateIgnoringOtherApps:YES];
+            if (@available(macOS 14.0, *)) {
+                [NSApp activate];
+            } else {
+                [NSApp activateIgnoringOtherApps:YES];
+            }
             if (fullscreen) toggleFullscreen();
         }
     }
 
     ~CocoaPlatform() override {
+        [NSApp setDelegate:nil];
         if (window_) {
             [window_ setDelegate:nil];
             [window_ close];
@@ -335,6 +451,7 @@ private:
     NSWindow* window_ = nil;
     PVView* view_ = nil;
     PVWindowDelegate* delegate_ = nil;
+    PVAppDelegate* appDelegate_ = nil;  // NSApp doesn't keep it alive
     Gamepad gamepad_;
 };
 

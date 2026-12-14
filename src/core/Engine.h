@@ -55,6 +55,7 @@ private:
     // Matches the framebuffer and the script globals SCREEN_W, SCREEN_H and ZOOM to the window.
     void syncToWindow();
     // Uses the game's own mouse icon, if it has an assets/sprites/mouse.png.
+    void loadWindowIcon();
     void loadMouseIcon();
     // Puts the finished canvas on screen, with the game's mouse icon over it.
     void showFrame();
