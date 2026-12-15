@@ -5,6 +5,7 @@
 #include "platform/Platform.h"
 
 #import <Cocoa/Cocoa.h>
+#import <CoreServices/CoreServices.h>  // the reasons a quit request can have
 #import <QuartzCore/QuartzCore.h>
 
 #include <cmath>
@@ -271,7 +272,22 @@ std::string keyName(NSEvent* ev) {
 }
 
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)sender {
-    // Like the close button: the game stops by itself, which closes its window and sound in order.
+    // Logging out, restarting or shutting down asks every app to quit. An app that refuses stops the whole logout,
+    // so then the game lets macOS end it now.
+    NSAppleEventDescriptor* event = [[NSAppleEventManager sharedAppleEventManager] currentAppleEvent];
+    switch ([[event attributeDescriptorForKeyword:keyAEQuitReason] enumCodeValue]) {
+        case kAELogOut:
+        case kAEReallyLogOut:
+        case kAEShowRestartDialog:
+        case kAERestart:
+        case kAEShowShutdownDialog:
+        case kAEShutDown:
+            return NSTerminateNow;
+        default:
+            break;
+    }
+    // Quit from the menu, Cmd+Q or the Dock: like the close button, the game stops by itself, which closes its window
+    // and sound in order.
     state_->closed = true;
     return NSTerminateCancel;
 }
