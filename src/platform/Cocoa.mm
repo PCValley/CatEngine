@@ -275,7 +275,7 @@ std::string keyName(NSEvent* ev) {
     // Logging out, restarting or shutting down asks every app to quit. An app that refuses stops the whole logout,
     // so then the game lets macOS end it now.
     NSAppleEventDescriptor* event = [[NSAppleEventManager sharedAppleEventManager] currentAppleEvent];
-    switch ([[event attributeDescriptorForKeyword:keyAEQuitReason] enumCodeValue]) {
+    switch ([[event attributeDescriptorForKeyword:kAEQuitReason] enumCodeValue]) {
         case kAELogOut:
         case kAEReallyLogOut:
         case kAEShowRestartDialog:
