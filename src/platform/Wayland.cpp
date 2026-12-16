@@ -91,12 +91,12 @@ public:
 
         winW_ = pendingW_;
         winH_ = pendingH_;
-        allocateBuffer();
+        allocateBuffers();
         valid_ = true;
     }
 
     ~WaylandPlatform() override {
-        releaseBuffer();
+        releaseBuffers();
         if (toplevel_) xdg_toplevel_destroy(toplevel_);
         if (xdgSurface_) xdg_surface_destroy(xdgSurface_);
         if (surface_) wl_surface_destroy(surface_);
@@ -126,7 +126,7 @@ public:
         if (pendingW_ != winW_ || pendingH_ != winH_) {
             winW_ = pendingW_;
             winH_ = pendingH_;
-            allocateBuffer();
+            allocateBuffers();
         }
         input_ = nullptr;
         return !closed_;
@@ -152,10 +152,13 @@ public:
 
     void present(const Canvas& canvas) override {
         // The engine sizes its canvas to windowSize(), so the two always match here.
-        if (canvas.width() != winW_ || canvas.height() != winH_ || !shmData_) return;
+        if (canvas.width() != winW_ || canvas.height() != winH_) return;
+        Frame* frame = freeFrame();
+        if (!frame) return;  // the compositor still holds them all, so this picture is skipped
         const std::vector<Color>& src = canvas.pixels();
-        std::copy(src.begin(), src.end(), shmData_);
-        wl_surface_attach(surface_, buffer_, 0, 0);
+        std::copy(src.begin(), src.end(), frame->data);
+        frame->busy = true;
+        wl_surface_attach(surface_, frame->buffer, 0, 0);
         wl_surface_damage_buffer(surface_, 0, 0, winW_, winH_);
         wl_surface_commit(surface_);
         wl_display_flush(display_);
@@ -231,29 +234,61 @@ private:
         input_->mouse.y = wl_fixed_to_int(y);
     }
 
-    // The pixel buffer the window shows. Shared memory, so no copy is needed on the compositor side.
-    void allocateBuffer() {
-        releaseBuffer();
-        size_t bytes = static_cast<size_t>(winW_) * winH_ * 4;
-        shmFd_ = memfd_create("catengine-frame", MFD_CLOEXEC);
-        if (shmFd_ < 0) return;
-        if (ftruncate(shmFd_, static_cast<off_t>(bytes)) != 0) return;
-        void* mem = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, shmFd_, 0);
-        if (mem == MAP_FAILED) return;
-        shmData_ = static_cast<uint32_t*>(mem);
-        shmSize_ = bytes;
-        wl_shm_pool* pool = wl_shm_create_pool(shm_, shmFd_, static_cast<int32_t>(bytes));
-        buffer_ = wl_shm_pool_create_buffer(pool, 0, winW_, winH_, winW_ * 4, WL_SHM_FORMAT_XRGB8888);
-        wl_shm_pool_destroy(pool);
+    // One picture in shared memory. From the commit until the compositor releases it, the compositor may be reading it,
+    // so it must not be drawn into or sent again. gamescope ignores a buffer that it still holds, so a window with a
+    // single buffer would stay on its first picture there.
+    struct Frame {
+        wl_buffer* buffer = nullptr;
+        uint32_t* data = nullptr;
+        bool busy = false;
+    };
+
+    // The next frame in turn that the compositor is done with, or nullptr.
+    Frame* freeFrame() {
+        for (int i = 0; i < kFrames; ++i) {
+            Frame& frame = frames_[(nextFrame_ + i) % kFrames];
+            if (!frame.buffer || frame.busy) continue;
+            nextFrame_ = (nextFrame_ + i + 1) % kFrames;
+            return &frame;
+        }
+        return nullptr;
     }
 
-    void releaseBuffer() {
-        if (buffer_) wl_buffer_destroy(buffer_);
-        buffer_ = nullptr;
+    // All frames share one block of memory, one after the other.
+    void allocateBuffers() {
+        releaseBuffers();
+        const size_t pixels = static_cast<size_t>(winW_) * winH_;
+        const size_t bytes = pixels * 4 * kFrames;
+        const int fd = memfd_create("catengine-frame", MFD_CLOEXEC);
+        if (fd < 0) return;
+        void* mem = ftruncate(fd, static_cast<off_t>(bytes)) == 0
+                        ? mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0)
+                        : MAP_FAILED;
+        if (mem != MAP_FAILED) {
+            shmData_ = static_cast<uint32_t*>(mem);
+            shmSize_ = bytes;
+            wl_shm_pool* pool = wl_shm_create_pool(shm_, fd, static_cast<int32_t>(bytes));
+            for (int i = 0; i < kFrames; ++i) {
+                Frame& frame = frames_[i];
+                frame.data = shmData_ + pixels * i;
+                frame.buffer = wl_shm_pool_create_buffer(pool, static_cast<int32_t>(pixels * 4 * i), winW_, winH_,
+                                                         winW_ * 4, WL_SHM_FORMAT_XRGB8888);
+                wl_buffer_add_listener(frame.buffer, &kBufferListener, &frame);
+            }
+            wl_shm_pool_destroy(pool);
+        }
+        close(fd);
+    }
+
+    void releaseBuffers() {
+        for (Frame& frame : frames_) {
+            if (frame.buffer) wl_buffer_destroy(frame.buffer);
+            frame = Frame{};
+        }
+        nextFrame_ = 0;
         if (shmData_) munmap(shmData_, shmSize_);
         shmData_ = nullptr;
-        if (shmFd_ >= 0) close(shmFd_);
-        shmFd_ = -1;
+        shmSize_ = 0;
     }
 
     // ---- listeners (called by the compositor through wl_display_dispatch)
@@ -274,6 +309,8 @@ private:
         }
     }
     static void onGlobalRemove(void*, wl_registry*, uint32_t) {}
+
+    static void onBufferRelease(void* data, wl_buffer*) { static_cast<Frame*>(data)->busy = false; }
 
     static void onPing(void*, xdg_wm_base* base, uint32_t serial) { xdg_wm_base_pong(base, serial); }
 
@@ -405,6 +442,7 @@ private:
     static void onRepeatInfo(void*, wl_keyboard*, int32_t, int32_t) {}
 
     static inline const wl_registry_listener kRegistryListener{onGlobal, onGlobalRemove};
+    static inline const wl_buffer_listener kBufferListener{onBufferRelease};
     static inline const xdg_wm_base_listener kWmBaseListener{onPing};
     static inline const xdg_surface_listener kXdgSurfaceListener{onSurfaceConfigure};
     static inline const xdg_toplevel_listener kToplevelListener{onToplevelConfigure, onToplevelClose,
@@ -442,10 +480,12 @@ private:
     bool closed_ = false;
     bool valid_ = false;
 
-    int shmFd_ = -1;
+    // Three: one on screen, one waiting to be shown and one to draw into.
+    static constexpr int kFrames = 3;
+    Frame frames_[kFrames];
+    int nextFrame_ = 0;
     uint32_t* shmData_ = nullptr;
     size_t shmSize_ = 0;
-    wl_buffer* buffer_ = nullptr;
 
     Input* input_ = nullptr;
     Gamepad gamepad_;
