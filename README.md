@@ -6,8 +6,10 @@ small scripting language that the engine runs for you. Saves, settings, sound an
 
 - **Window and input:** X11, Wayland, Win32 (Windows) and Cocoa (macOS). Keyboard, mouse and gamepad. Gamepad input
   is read through the Linux joystick interface, XInput on Windows and the Game Controller framework on macOS.
+- **PS4 (experimental):** the screen, controller and sound of a PS4 with homebrew enabled, built with the OpenOrbis
+  toolchain through [`cmake/ps4-openorbis.cmake`](cmake/ps4-openorbis.cmake).
 - **Sound:** a chiptune synthesiser that makes music and effects from data, with no sound files. Output
-  through PulseAudio, Windows wave output and Core Audio.
+  through PulseAudio, Windows wave output, Core Audio and the PS4's audio output.
 - **Art:** built-in procedural sprites, with PNG overrides from the game's `assets/sprites/` folder.
 - **Text:** a classic 5x7 font and a large 8x11 font, both with Latin, Cyrillic and Baltic letters.
 - **Region maps:** a picture becomes a map with clickable, recolourable regions and borders that can be dragged and
@@ -43,7 +45,7 @@ parts of the engine that still say PCValley and need changing for another game.
 | Folder | What is in it |
 |---|---|
 | `src/core` | The main loop, start-up sequence, settings, saves and crash trace |
-| `src/platform` | Windows and input for each system: X11, Wayland, Win32, Cocoa, gamepads and headless |
+| `src/platform` | Windows and input for each system: X11, Wayland, Win32, Cocoa, PS4, gamepads and headless |
 | `src/render` | The canvas, the fonts, the procedural art, region maps and PNG loading |
 | `src/audio` | The synthesiser and the audio output for each system |
 | `src/script` | VaLang, the scripting language, and the host functions it calls |

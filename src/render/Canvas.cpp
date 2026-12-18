@@ -308,13 +308,24 @@ void Canvas::blit(const Sprite& s, int x, int y, bool flipX, int scale) {
     int y0 = std::max(0, y);
     int x1 = std::min(width_, x + s.w * scale);
     int y1 = std::min(height_, y + s.h * scale);
+    if (x0 >= x1) return;
+    // Each sprite pixel covers `scale` canvas pixels in a row. The loop walks the sprite instead of dividing for every
+    // canvas pixel, which is slow on the PS4's processor.
+    const int firstSx = (x0 - x) / scale;
+    const int firstLeft = scale - (x0 - x) % scale;  // canvas pixels left for the first sprite pixel
+    const int step = flipX ? -1 : 1;
     for (int dy = y0; dy < y1; ++dy) {
         int sy = (dy - y) / scale;
         Color* row = &pixels_[static_cast<size_t>(dy) * width_];
-        const Color* src = &s.pixels[static_cast<size_t>(sy) * s.w];
+        const Color* src = &s.pixels[static_cast<size_t>(sy) * s.w] + (flipX ? s.w - 1 - firstSx : firstSx);
+        int left = firstLeft;
         for (int dx = x0; dx < x1; ++dx) {
-            int sx = (dx - x) / scale;
-            Color c = src[flipX ? (s.w - 1 - sx) : sx];
+            if (left == 0) {
+                src += step;
+                left = scale;
+            }
+            --left;
+            const Color c = *src;
             if ((c >> 24) == 255) {
                 row[dx] = c;
             } else if ((c >> 24) != 0) {

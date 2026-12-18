@@ -25,6 +25,24 @@ std::string configDirectory() {
     char path[MAX_PATH];
     DWORD len = GetModuleFileNameA(nullptr, path, MAX_PATH);
     return std::filesystem::path(std::string(path, len)).parent_path().string();
+#elif defined(PV_PS4)
+    // /data is the PS4's folder for homebrew data, and can be reached by FTP. If the game may not write there, it
+    // uses its own download folder, which is deleted with the game.
+    static const std::string chosen = [&game] {
+        const std::string candidates[] = {"/data/" + game.saveFolder, "/download0/" + game.saveFolder};
+        for (const std::string& dir : candidates) {
+            std::error_code ec;
+            std::filesystem::create_directories(dir, ec);
+            std::ofstream probe(dir + "/.write-test");
+            if (probe.is_open()) {
+                probe.close();
+                std::filesystem::remove(dir + "/.write-test", ec);
+                return dir;
+            }
+        }
+        return candidates[0];
+    }();
+    return chosen;
 #elif defined(__ANDROID__)
     return ".";  // placeholder until the Android port sets the data folder
 #else
@@ -55,7 +73,9 @@ void Settings::set(const std::string& key, const std::string& value) {
 }
 
 bool Settings::save() const {
-    std::filesystem::create_directories(dir_);
+    // A folder that can't be made makes the file fail to open, below.
+    std::error_code ec;
+    std::filesystem::create_directories(dir_, ec);
     std::ofstream out(path(), std::ios::trunc);
     if (!out) return false;
     for (const auto& kv : values_) out << kv.first << "=" << kv.second << "\n";

@@ -59,6 +59,9 @@ const char* const kLetterX[5] = {"101", "101", "010", "101", "101"};
 const char* const kLetterY[5] = {"101", "101", "010", "010", "010"};
 const char* const kLetterL[5] = {"100", "100", "100", "100", "111"};
 const char* const kLetter1[5] = {"010", "110", "010", "010", "111"};
+const char* const kLetterR[5] = {"110", "101", "110", "101", "101"};
+const char* const kLetterO[5] = {"111", "101", "101", "101", "111"};
+const char* const kLetterP[5] = {"110", "101", "110", "100", "100"};
 
 // A round button filled with `fill`, with `ink` where `mark` is true.
 Sprite roundButton(Color fill, Color ink, const std::function<bool(int, int)>& mark) {
@@ -78,6 +81,17 @@ Sprite shoulderButton(const char* const* first, const char* const* second) {
         if (y < 1 || y > 7) return static_cast<Color>(0);
         if (letterAt(x, y, first, 1, 2) || letterAt(x, y, second, 5, 2)) return ink;
         return body;
+    });
+}
+
+// A small flat button, as wide as a glyph and five pixels tall, such as Start or Options.
+Sprite smallButton(const std::function<bool(int, int)>& mark) {
+    const Color body = rgba(70, 70, 80);
+    const Color ink = rgba(235, 235, 240);
+    return makeSprite(kGlyphSize, kGlyphSize, [=](int x, int y) {
+        if (y < 2 || y > 6) return static_cast<Color>(0);
+        if ((x == 0 || x == 8) && (y == 2 || y == 6)) return static_cast<Color>(0);  // rounded corners
+        return mark(x, y) ? ink : body;
     });
 }
 
@@ -757,40 +771,63 @@ Art::Art() {
         return shade(rgba(150, 100, 60), static_cast<int>(hash2(x, y, 31) % 9) - 4);
     });
 
-    // Controller glyphs, one set per layout. Keys that the game uses map onto these; see Host.cpp.
+    // Controller glyphs, one set per layout, named by the button's place on the pad (see Input::padBinds). Hints show
+    // the button bound to their action; see Host.cpp.
     const Color xboxGreen = rgba(80, 170, 60);
     const Color xboxRed = rgba(200, 50, 50);
     const Color xboxBlue = rgba(50, 110, 210);
     const Color xboxYellow = rgba(230, 190, 40);
     const Color white = rgba(245, 245, 245);
     const Color dark = rgba(40, 36, 48);
-    sprites_["glyph_xbox_e"] = roundButton(xboxGreen, white, [](int x, int y) { return letterAt(x, y, kLetterA, 3, 2); });
-    sprites_["glyph_xbox_esc"] = roundButton(xboxRed, white, [](int x, int y) { return letterAt(x, y, kLetterB, 3, 2); });
-    sprites_["glyph_xbox_r"] = roundButton(xboxBlue, white, [](int x, int y) { return letterAt(x, y, kLetterX, 3, 2); });
-    sprites_["glyph_xbox_f5"] = roundButton(xboxYellow, dark, [](int x, int y) { return letterAt(x, y, kLetterY, 3, 2); });
-    sprites_["glyph_xbox_q"] = shoulderButton(kLetterL, kLetterB);
+    sprites_["glyph_xbox_a"] = roundButton(xboxGreen, white, [](int x, int y) { return letterAt(x, y, kLetterA, 3, 2); });
+    sprites_["glyph_xbox_b"] = roundButton(xboxRed, white, [](int x, int y) { return letterAt(x, y, kLetterB, 3, 2); });
+    sprites_["glyph_xbox_x"] = roundButton(xboxBlue, white, [](int x, int y) { return letterAt(x, y, kLetterX, 3, 2); });
+    sprites_["glyph_xbox_y"] = roundButton(xboxYellow, dark, [](int x, int y) { return letterAt(x, y, kLetterY, 3, 2); });
+    sprites_["glyph_xbox_lb"] = shoulderButton(kLetterL, kLetterB);
+    sprites_["glyph_xbox_rb"] = shoulderButton(kLetterR, kLetterB);
+    // Menu: a round button with three lines. View: a round button with two overlapping windows.
+    const Color xboxGrey = rgba(70, 70, 80);
+    sprites_["glyph_xbox_start"] = roundButton(xboxGrey, white, [](int x, int y) {
+        return (y == 2 || y == 4 || y == 6) && x >= 2 && x <= 6;
+    });
+    sprites_["glyph_xbox_select"] = roundButton(xboxGrey, white, [](int x, int y) {
+        const bool back = ((x == 2 || x == 5) && y >= 2 && y <= 5) || ((y == 2 || y == 5) && x >= 2 && x <= 5);
+        const bool front = x >= 4 && x <= 6 && y >= 4 && y <= 6;
+        return back || front;
+    });
     sprites_["glyph_xbox_dpad"] = dpadGlyph();
 
     const Color psBlue = rgba(90, 130, 220);
     const Color psRed = rgba(220, 70, 90);
     const Color psPink = rgba(200, 90, 180);
     const Color psGreen = rgba(70, 190, 140);
-    sprites_["glyph_ps_e"] = roundButton(psBlue, white, [](int x, int y) {
+    sprites_["glyph_ps_a"] = roundButton(psBlue, white, [](int x, int y) {
         return (x == y || x + y == 8) && x >= 2 && x <= 6;  // cross
     });
-    sprites_["glyph_ps_esc"] = roundButton(psRed, white, [](int x, int y) {
+    sprites_["glyph_ps_b"] = roundButton(psRed, white, [](int x, int y) {
         const int d = (x - 4) * (x - 4) + (y - 4) * (y - 4);
         return d >= 6 && d <= 12;  // circle
     });
-    sprites_["glyph_ps_r"] = roundButton(psPink, white, [](int x, int y) {
+    sprites_["glyph_ps_x"] = roundButton(psPink, white, [](int x, int y) {
         return (x == 2 || x == 6 || y == 2 || y == 6) && x >= 2 && x <= 6 && y >= 2 && y <= 6;  // square
     });
-    sprites_["glyph_ps_f5"] = roundButton(psGreen, white, [](int x, int y) {
-        const double half = (y - 2) * 0.5;  // triangle, apex at the top
-        if (y == 6) return x >= 2 && x <= 6;
-        return y >= 2 && std::fabs(std::fabs(x - 4.0) - half) < 0.6;
+    sprites_["glyph_ps_y"] = roundButton(psGreen, white, [](int x, int y) {
+        // A triangle, point up, drawn pixel by pixel: its sides, then the base.
+        static const int side[] = {0, 1, 2, 3};  // how far each side is from the middle, rows 2 to 5
+        if (y >= 2 && y <= 5) return std::abs(x - 4) == side[y - 2];
+        return y == 6 && x >= 1 && x <= 7;
     });
-    sprites_["glyph_ps_q"] = shoulderButton(kLetterL, kLetter1);
+    sprites_["glyph_ps_lb"] = shoulderButton(kLetterL, kLetter1);
+    sprites_["glyph_ps_rb"] = shoulderButton(kLetterR, kLetter1);
+    // Options: the DualShock 4 has its name written on it, so "OP" on a small button. The touchpad: a wide light panel.
+    sprites_["glyph_ps_start"] = smallButton([](int x, int y) {
+        return letterAt(x, y, kLetterO, 1, 2) || letterAt(x, y, kLetterP, 5, 2);
+    });
+    sprites_["glyph_ps_select"] = makeSprite(kGlyphSize, kGlyphSize, [](int x, int y) {
+        if (y < 2 || y > 6) return static_cast<Color>(0);
+        if (y == 2 || y == 6 || x == 0 || x == 8) return rgba(70, 70, 80);
+        return rgba(190, 190, 200);
+    });
     sprites_["glyph_ps_dpad"] = dpadGlyph();
 
     // Carpet: a patterned rug seen from above, drawn under everything else on its tile.

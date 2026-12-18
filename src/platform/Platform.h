@@ -42,6 +42,10 @@ struct Mouse {
 // Scripts see the logical view: `down` and `pressed` hold action names ("e", "esc", "up", ...), which the
 // engine maps from the physical keys in `binds`. The platform fills the raw view, where names are physical
 // keys, and gamepad buttons are prefixed with "pad:".
+//
+// Gamepad buttons are named by their place, as on an Xbox pad: "a" (bottom), "b" (right), "x" (left), "y" (top),
+// "lb", "rb", "start" and "select". On a PlayStation pad those are Cross, Circle, Square, Triangle, L1, R1, Options and
+// the touchpad. `padBinds` maps actions to them. The stick and the D-pad always give "pad:up" and the other directions.
 struct Input {
     std::unordered_set<std::string> down;     // held right now
     std::unordered_set<std::string> pressed;  // went down since the last game update
@@ -49,6 +53,10 @@ struct Input {
     std::map<std::string, std::string> binds = {
         {"up", "up"},   {"down", "down"}, {"left", "left"},   {"right", "right"}, {"e", "e"},
         {"esc", "esc"}, {"f5", "f5"},     {"q", "q"},         {"r", "r"},     {"l", "l"},
+    };
+    // Action -> the gamepad button that triggers it, or "" for none.
+    std::map<std::string, std::string> padBinds = {
+        {"e", "a"}, {"esc", "b"}, {"r", "x"}, {"f5", "y"}, {"q", "lb"}, {"l", "start"},
     };
     bool padPressed = false;   // a gamepad button or direction went down during the last poll
     bool lastPad = false;      // the most recent input came from a gamepad, so hints show its glyphs
@@ -85,6 +93,10 @@ std::unique_ptr<Platform> createWin32Platform(int windowW, int windowH, bool ful
 
 // macOS window (Cocoa). Returns nullptr if the build isn't for macOS or the window can't be made.
 std::unique_ptr<Platform> createCocoaPlatform(int windowW, int windowH, bool fullscreen, const std::string& title);
+
+// The PS4's screen and controller (OpenOrbis). Returns nullptr if the build isn't for the PS4 or the screen can't be
+// opened.
+std::unique_ptr<Platform> createPs4Platform();
 
 // Wayland window. Returns nullptr if Wayland isn't available (not built in, or no display).
 std::unique_ptr<Platform> createWaylandPlatform(int windowW, int windowH, bool fullscreen, const std::string& title);

@@ -74,11 +74,19 @@ public:
     bool poll(Input& input) override {
         if (frame_ >= frames_) return false;
         input.down.clear();
+        input.padPressed = false;
         std::string key = frame_ < static_cast<int>(timeline_.size()) ? timeline_[frame_] : "";
         std::string previous = frame_ > 0 && frame_ - 1 < static_cast<int>(timeline_.size()) ? timeline_[frame_ - 1] : "";
         if (!key.empty()) {
             input.down.insert(key);
-            if (key != previous) input.pressed.insert(key);
+            if (key != previous) {
+                input.pressed.insert(key);
+                // "pad:" keys stand for a gamepad, so hints show its buttons, as with a real one.
+                if (key.rfind("pad:", 0) == 0) {
+                    input.padPressed = true;
+                    input.padStyle = "xbox";
+                }
+            }
         }
         pollMouse(input.mouse);
         ++frame_;

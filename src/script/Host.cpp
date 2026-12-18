@@ -37,13 +37,14 @@ struct HintKey {
     const char* glyph;    // the glyph for the button that does this action
 };
 
-// The glyph name is also the action name the scripts use, so it finds the key the player bound.
+// The glyph name is the action name the scripts use, so it finds the key or button the player bound.
 const HintKey kHintKeys[] = {
     {"E", "E", "e"},
     {"ESC", "ESC", "esc"},
     {"F5", "F5", "f5"},
     {"Q", "Q", "q"},
     {"R", "R", "r"},
+    {"L", "L", "l"},
     {"DPAD", "ARROWS", "dpad"},
     {"DPAD_V", "UP/DOWN", "dpad"},
     {"DPAD_H", "LEFT/RIGHT", "dpad"},
@@ -54,7 +55,10 @@ std::vector<std::string> actionsOf(const std::string& token) {
     if (token == "DPAD") return {"up", "down", "left", "right"};
     if (token == "DPAD_V") return {"up", "down"};
     if (token == "DPAD_H") return {"left", "right"};
-    return {token == "ESC" ? "esc" : token == "E" ? "e" : token == "F5" ? "f5" : token == "Q" ? "q" : "r"};
+    for (const HintKey& k : kHintKeys) {
+        if (token == k.name) return {k.glyph};
+    }
+    return {};
 }
 
 // The key the player bound to an action, in capitals.
@@ -129,11 +133,18 @@ std::vector<HintPiece> splitHint(const std::string& s, const Input* input) {
     return out;
 }
 
-// The glyph to draw for a key token, or nullptr when the keyboard labels should be used.
+// The glyph to draw for a key token: the button bound to its action. nullptr when the keyboard labels should be used,
+// or when no button does that action.
 const Sprite* gamepadGlyph(const HintPiece& piece, const Input* input, const Art* art) {
     if (input == nullptr || art == nullptr || !input->lastPad) return nullptr;
     const std::string style = input->padStyle == "playstation" ? "ps" : "xbox";
-    return art->find("glyph_" + style + "_" + piece.glyph);
+    std::string button = piece.glyph;
+    if (button != "dpad") {
+        auto it = input->padBinds.find(piece.glyph);
+        if (it == input->padBinds.end() || it->second.empty()) return nullptr;
+        button = it->second;
+    }
+    return art->find("glyph_" + style + "_" + button);
 }
 
 // Width of a glyph, in pixels at the given scale: the 9-pixel button plus one pixel of space.
@@ -303,8 +314,12 @@ void registerHost(va::Interp& interp, HostState& st) {
     // "windows" or "linux": the game's own menus can hide options that only one platform has.
     interp.defineNative("platform_name", [](Args& a) -> va::Value {
         need(a, 0, 0, "platform_name");
-#ifdef _WIN32
+#if defined(_WIN32)
         return std::string("windows");
+#elif defined(__APPLE__)
+        return std::string("macos");
+#elif defined(PV_PS4)
+        return std::string("ps4");
 #else
         return std::string("linux");
 #endif
@@ -423,6 +438,36 @@ void registerHost(va::Interp& interp, HostState& st) {
             if (name.rfind("pad:", 0) != 0) return name;
         }
         return va::Value();
+    });
+    // Gamepad buttons, by their place on the pad: "a", "b", "x", "y", "lb", "rb", "start", "select". An action can
+    // have one button, or "" for none.
+    interp.defineNative("pad_bind", [s](Args& a) -> va::Value {
+        need(a, 2, 2, "pad_bind");
+        if (s->input->binds.count(a[0].asStr()) == 0) throw std::runtime_error("pad_bind: unknown action " + a[0].asStr());
+        s->input->padBinds[a[0].asStr()] = a[1].asStr();
+        return va::Value();
+    });
+    // The button bound to an action, or "" for none.
+    interp.defineNative("pad_binding", [s](Args& a) -> va::Value {
+        need(a, 1, 1, "pad_binding");
+        auto it = s->input->padBinds.find(a[0].asStr());
+        return it == s->input->padBinds.end() ? std::string() : it->second;
+    });
+    // The next gamepad button pressed, or nil. Directions don't count. Used to choose a new button.
+    interp.defineNative("pad_capture", [s](Args& a) -> va::Value {
+        need(a, 0, 0, "pad_capture");
+        for (const std::string& name : s->rawInput->pressed) {
+            if (name.rfind("pad:", 0) != 0) continue;
+            const std::string button = name.substr(4);
+            if (button != "up" && button != "down" && button != "left" && button != "right") return button;
+        }
+        return va::Value();
+    });
+    // The glyph sprite of a button for the connected pad, such as "glyph_ps_a".
+    interp.defineNative("pad_glyph", [s](Args& a) -> va::Value {
+        need(a, 1, 1, "pad_glyph");
+        const std::string style = s->input->padStyle == "playstation" ? "ps" : "xbox";
+        return "glyph_" + style + "_" + a[0].asStr();
     });
     interp.defineNative("key_pressed", [s](Args& a) -> va::Value {
         need(a, 1, 1, "key_pressed");

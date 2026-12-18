@@ -13,6 +13,9 @@
 #include <windows.h>
 #elif defined(__APPLE__)
 #include <AudioToolbox/AudioToolbox.h>
+#elif defined(PV_PS4)
+#include <orbis/AudioOut.h>
+#include <orbis/UserService.h>
 #endif
 
 namespace pv {
@@ -196,6 +199,75 @@ private:
 
 std::unique_ptr<AudioOutput> openPlatformOutput(RenderFn render) {
     auto out = std::make_unique<CoreAudioOutput>(std::move(render));
+    if (!out->valid()) return nullptr;
+    return out;
+}
+
+#elif defined(PV_PS4)
+
+// Plays through the PS4's main audio port. It only takes 48000 Hz, so the game's sound is stretched to that rate on
+// the way out, by drawing straight lines between its samples.
+class Ps4Output : public AudioOutput {
+public:
+    explicit Ps4Output(RenderFn render) : render_(std::move(render)) {
+        sceUserServiceInitialize(nullptr);
+        if (sceAudioOutInit() != 0) return;
+        port_ = sceAudioOutOpen(ORBIS_USER_SERVICE_USER_ID_SYSTEM, ORBIS_AUDIO_OUT_PORT_TYPE_MAIN, 0, kOutFrames,
+                                kOutRate, ORBIS_AUDIO_OUT_PARAM_FORMAT_S16_STEREO);
+        if (port_ <= 0) return;
+        running_ = true;
+        thread_ = std::thread([this] { run(); });
+    }
+
+    ~Ps4Output() override {
+        running_ = false;
+        if (thread_.joinable()) thread_.join();
+        if (port_ > 0) sceAudioOutClose(port_);
+    }
+
+    bool valid() const { return port_ > 0; }
+
+private:
+    static constexpr int kOutRate = 48000;
+    static constexpr int kOutFrames = 256;  // about 5 ms per output
+
+    void run() {
+        std::vector<int16_t> in;  // the game's stereo frames, at kRate
+        std::vector<int16_t> out(kOutFrames * 2);
+        double pos = 0;           // where the next output frame falls in `in`, in frames
+        const double step = static_cast<double>(kRate) / kOutRate;
+        while (running_) {
+            for (int i = 0; i < kOutFrames; ++i) {
+                // Frames floor(pos) and the one after it are needed. Drop what's behind, and ask for more.
+                while (pos + 1 >= static_cast<double>(in.size() / 2)) {
+                    const size_t drop = static_cast<size_t>(pos);
+                    in.erase(in.begin(), in.begin() + static_cast<std::ptrdiff_t>(drop * 2));
+                    pos -= static_cast<double>(drop);
+                    const size_t old = in.size();
+                    in.resize(old + kFrames * 2);
+                    render_(in.data() + old, kFrames);
+                }
+                const size_t f = static_cast<size_t>(pos);
+                const double t = pos - static_cast<double>(f);
+                for (int c = 0; c < 2; ++c) {
+                    const double a = in[f * 2 + c];
+                    const double b = in[(f + 1) * 2 + c];
+                    out[i * 2 + c] = static_cast<int16_t>(a + (b - a) * t);
+                }
+                pos += step;
+            }
+            sceAudioOutOutput(port_, out.data());  // waits until the port wants more
+        }
+    }
+
+    RenderFn render_;
+    int32_t port_ = -1;
+    std::atomic<bool> running_{false};
+    std::thread thread_;
+};
+
+std::unique_ptr<AudioOutput> openPlatformOutput(RenderFn render) {
+    auto out = std::make_unique<Ps4Output>(std::move(render));
     if (!out->valid()) return nullptr;
     return out;
 }

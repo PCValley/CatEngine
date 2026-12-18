@@ -67,6 +67,7 @@ struct NativeFunc {
 struct FuncDef {
     std::string name;
     std::vector<std::string> params;
+    std::vector<int> paramIds;  // the params' name numbers, filled in by the interpreter on the first call
     std::shared_ptr<Node> body;
     std::string file;
 };

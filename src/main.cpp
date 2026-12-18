@@ -89,5 +89,9 @@ int main(int argc, char** argv) {
         // A bad option, such as a mouse schedule that can't be read.
         std::cerr << e.what() << "\n";
         return 2;
+    } catch (const std::exception& e) {
+        // Anything else the engine didn't expect. On the PS4 this ends up in log.txt.
+        std::cerr << pv::gameInfo().name << " stopped: " << e.what() << "\n";
+        return 1;
     }
 }

@@ -17,16 +17,21 @@ if(NOT PV_ENGINE_BUILD)
     set(PV_ENGINE_BUILD "0")
 endif()
 
+# The PS4 (experimental) is built with the OpenOrbis toolchain, through cmake/ps4-openorbis.cmake, which sets
+# CATENGINE_PS4. It has its own screen, controller and sound, and none of the desktop libraries.
+#
 # macOS has its own window and the engine's own PNG reader. A library from Homebrew would have to be on every player's
 # Mac too.
-if(NOT APPLE)
+if(NOT APPLE AND NOT CATENGINE_PS4)
     find_package(X11)
     find_package(PNG)
 endif()
 
 # Sound goes through PulseAudio when its client library is installed. Windows uses its own audio
 # API, so it needs nothing extra.
-find_package(PkgConfig QUIET)
+if(NOT CATENGINE_PS4)
+    find_package(PkgConfig QUIET)
+endif()
 if(PKG_CONFIG_FOUND)
     pkg_check_modules(PULSE QUIET libpulse-simple)
 endif()
@@ -36,7 +41,9 @@ if(PKG_CONFIG_FOUND)
     pkg_check_modules(WAYLAND_CLIENT QUIET wayland-client)
     pkg_check_modules(XKBCOMMON QUIET xkbcommon)
 endif()
-find_program(WAYLAND_SCANNER wayland-scanner)
+if(NOT CATENGINE_PS4)
+    find_program(WAYLAND_SCANNER wayland-scanner)
+endif()
 
 add_library(catengine STATIC
     src/core/Achievements.cpp
@@ -55,6 +62,7 @@ add_library(catengine STATIC
     src/platform/Wayland.cpp
     src/platform/Win32.cpp
     src/platform/Gamepad.cpp
+    src/platform/Ps4.cpp
     src/audio/Audio.cpp
     src/audio/AudioOutput.cpp
     src/script/VaLang.cpp
@@ -74,7 +82,7 @@ if(WIN32)
 endif()
 
 # Debug builds print a stack trace to the terminal when the program crashes. The trace is POSIX-only.
-if(CMAKE_BUILD_TYPE STREQUAL "Debug" AND NOT WIN32)
+if(CMAKE_BUILD_TYPE STREQUAL "Debug" AND NOT WIN32 AND NOT CATENGINE_PS4)
     target_compile_definitions(catengine PRIVATE PV_DEBUG_TRACE=1)
 endif()
 
@@ -112,7 +120,12 @@ else()
 endif()
 
 # macOS has its own window (Cocoa) and sound (Core Audio), so the X11 files are left out there.
-if(APPLE)
+if(CATENGINE_PS4)
+    target_sources(catengine PRIVATE src/platform/NoX11.cpp)
+    target_compile_definitions(catengine PUBLIC PV_PS4=1)
+    target_link_libraries(catengine PUBLIC SceVideoOut SceAudioOut ScePad SceUserService)
+    message(STATUS "CatEngine: PS4 screen, controller and sound (OpenOrbis)")
+elseif(APPLE)
     target_sources(catengine PRIVATE src/platform/Cocoa.mm src/platform/GamepadMac.mm src/platform/NoX11.cpp)
     set_source_files_properties(src/platform/Cocoa.mm src/platform/GamepadMac.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     target_link_libraries(catengine PRIVATE "-framework Cocoa" "-framework QuartzCore" "-framework AudioToolbox"

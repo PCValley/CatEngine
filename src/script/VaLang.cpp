@@ -7,6 +7,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <sstream>
 
 namespace va {
@@ -178,6 +179,8 @@ struct Node {
     int line = 0;
     std::string s;  // name, operator, string literal, or import path
     double n = 0;   // numeric literal, or bool value (0/1)
+    mutable int id = -1;  // for a name: its number (see Interp::Impl::idOf), found on first use
+    mutable int op = -1;  // for an operator or a compound assignment: its Op, found on first use
     std::vector<NodeP> c;
     FuncPtr fn;
 };
@@ -642,9 +645,29 @@ std::string Value::typeName() const {
 enum class Flow { Normal, Break, Continue, Return };
 
 struct Interp::Impl {
-    using Scope = std::unordered_map<std::string, Value>;
+    // Every variable name gets a number the first time it is seen, so finding a variable compares numbers instead of
+    // hashing its name in every scope on the way out.
+    std::unordered_map<std::string, int> ids;
 
-    Scope globals;
+    // A block's variables. Blocks hold few, so a list is faster than a map.
+    struct Scope {
+        std::vector<std::pair<int, Value>> vars;
+        Value* find(int id) {
+            for (auto& var : vars) {
+                if (var.first == id) return &var.second;
+            }
+            return nullptr;
+        }
+        void set(int id, Value v) {
+            if (Value* p = find(id)) {
+                *p = std::move(v);
+            } else {
+                vars.emplace_back(id, std::move(v));
+            }
+        }
+    };
+
+    std::vector<std::optional<Value>> globals;  // by name number; empty for a name that isn't a global
     std::vector<Scope> scopes;  // block scopes of the running function; empty at top level
     std::unordered_set<std::string> loaded;
     std::vector<std::string> dirs;
@@ -660,17 +683,32 @@ struct Interp::Impl {
         throw Error(file + ":" + std::to_string(line) + ": " + msg);
     }
 
-    void addNative(const std::string& name, NativeFn fn) {
-        globals[name] = Value(std::make_shared<NativeFunc>(NativeFunc{name, std::move(fn)}));
+    int idOf(const std::string& name) {
+        auto [it, added] = ids.emplace(name, static_cast<int>(ids.size()));
+        if (added) globals.emplace_back();
+        return it->second;
+    }
+    int idOf(const Node& n) {
+        if (n.id < 0) n.id = idOf(n.s);
+        return n.id;
     }
 
-    Value* findVar(const std::string& name) {
+    // The global with this name, or nullptr. Never adds a name.
+    const Value* findGlobal(const std::string& name) const {
+        auto it = ids.find(name);
+        if (it == ids.end() || !globals[it->second]) return nullptr;
+        return &*globals[it->second];
+    }
+
+    void addNative(const std::string& name, NativeFn fn) {
+        globals[idOf(name)] = Value(std::make_shared<NativeFunc>(NativeFunc{name, std::move(fn)}));
+    }
+
+    Value* findVar(int id) {
         for (auto it = scopes.rbegin(); it != scopes.rend(); ++it) {
-            auto f = it->find(name);
-            if (f != it->end()) return &f->second;
+            if (Value* p = it->find(id)) return p;
         }
-        auto g = globals.find(name);
-        return g == globals.end() ? nullptr : &g->second;
+        return globals[id] ? &*globals[id] : nullptr;
     }
 
     double numOf(const Value& v, const Node& at) const {
@@ -693,15 +731,32 @@ struct Interp::Impl {
         fail(at.line, "map key must be a string or number");
     }
 
-    Value binary(const Node& at, const Value& l, const Value& r, const std::string& op) const {
-        if (op == "==") return equals(l, r);
-        if (op == "!=") return !equals(l, r);
-        if (op == "+") {
+    // Binary operators, as numbers, so running one doesn't compare its text.
+    enum Op { kEq, kNe, kAdd, kSub, kMul, kDiv, kMod, kLt, kLe, kGt, kGe, kUnknown };
+
+    static int opNamed(const std::string& name) {
+        static const char* const names[] = {"==", "!=", "+", "-", "*", "/", "%", "<", "<=", ">", ">="};
+        for (int i = 0; i < kUnknown; ++i) {
+            if (name == names[i]) return i;
+        }
+        return kUnknown;
+    }
+
+    // The operator of a Binary node, or of a compound assignment such as "+=" (its first character).
+    static int opOf(const Node& n) {
+        if (n.op < 0) n.op = opNamed(n.kind == NK::Assign ? n.s.substr(0, 1) : n.s);
+        return n.op;
+    }
+
+    Value binary(const Node& at, const Value& l, const Value& r, int op) const {
+        if (op == kEq) return equals(l, r);
+        if (op == kNe) return !equals(l, r);
+        if (op == kAdd) {
             if (l.isNum() && r.isNum()) return l.asNum() + r.asNum();
             if (l.isStr() || r.isStr()) return l.toString() + r.toString();
             fail(at.line, "cannot add " + l.typeName() + " and " + r.typeName());
         }
-        if (op == "<" || op == "<=" || op == ">" || op == ">=") {
+        if (op == kLt || op == kLe || op == kGt || op == kGe) {
             int cmp = 0;
             if (l.isStr() && r.isStr()) {
                 cmp = l.asStr().compare(r.asStr());
@@ -710,20 +765,20 @@ struct Interp::Impl {
             } else {
                 fail(at.line, "cannot compare " + l.typeName() + " and " + r.typeName());
             }
-            if (op == "<") return cmp < 0;
-            if (op == "<=") return cmp <= 0;
-            if (op == ">") return cmp > 0;
+            if (op == kLt) return cmp < 0;
+            if (op == kLe) return cmp <= 0;
+            if (op == kGt) return cmp > 0;
             return cmp >= 0;
         }
         double a = numOf(l, at);
         double b = numOf(r, at);
-        if (op == "-") return a - b;
-        if (op == "*") return a * b;
-        if (op == "/" || op == "%") {
+        if (op == kSub) return a - b;
+        if (op == kMul) return a * b;
+        if (op == kDiv || op == kMod) {
             if (b == 0) fail(at.line, "division by zero");
-            return op == "/" ? a / b : std::fmod(a, b);
+            return op == kDiv ? a / b : std::fmod(a, b);
         }
-        fail(at.line, "unknown operator " + op);
+        fail(at.line, "unknown operator " + at.s);
     }
 
     Value eval(const Node& n) {
@@ -733,14 +788,14 @@ struct Interp::Impl {
             case NK::Bool: return n.n != 0;
             case NK::Nil: return Value();
             case NK::Ident: {
-                Value* p = findVar(n.s);
+                Value* p = findVar(idOf(n));
                 if (!p) fail(n.line, "undefined name '" + n.s + "'");
                 return *p;
             }
             case NK::Binary: {
                 Value l = eval(*n.c[0]);
                 Value r = eval(*n.c[1]);
-                return binary(n, l, r, n.s);
+                return binary(n, l, r, opOf(n));
             }
             case NK::And: {
                 if (!eval(*n.c[0]).truthy()) return false;
@@ -836,7 +891,11 @@ struct Interp::Impl {
         Frame frame{*this, std::move(scopes), file};
         scopes.clear();
         scopes.emplace_back();
-        for (size_t i = 0; i < args.size(); ++i) scopes.back()[fn->params[i]] = args[i];
+        if (fn->paramIds.size() != fn->params.size()) {
+            fn->paramIds.clear();
+            for (const std::string& param : fn->params) fn->paramIds.push_back(idOf(param));
+        }
+        for (size_t i = 0; i < args.size(); ++i) scopes.back().set(fn->paramIds[i], args[i]);
         file = fn->file;
         ++depth;
 
@@ -874,8 +933,9 @@ struct Interp::Impl {
         const Node& iter = *n.c[0];
         const Node& body = *n.c[1];
 
+        const int var = idOf(n);
         auto runBody = [&](const Value& v) {
-            scopes.back()[n.s] = v;
+            scopes.back().set(var, v);
             return exec(body);
         };
 
@@ -920,11 +980,11 @@ struct Interp::Impl {
         const std::string& op = n.s;
         auto combine = [&](const Value& old) -> Value {
             if (op == "=") return rhs;
-            return binary(n, old, rhs, op.substr(0, 1));
+            return binary(n, old, rhs, opOf(n));
         };
 
         if (target.kind == NK::Ident) {
-            Value* p = findVar(target.s);
+            Value* p = findVar(idOf(target));
             if (!p) fail(n.line, "assignment to undefined name '" + target.s + "' (use let)");
             *p = combine(*p);
         } else if (target.kind == NK::Index) {
@@ -956,8 +1016,8 @@ struct Interp::Impl {
                 return execBlock(n);
             case NK::Let: {
                 Value v = n.c.empty() ? Value() : eval(*n.c[0]);
-                if (scopes.empty()) globals[n.s] = v;
-                else scopes.back()[n.s] = v;
+                if (scopes.empty()) globals[idOf(n)] = v;
+                else scopes.back().set(idOf(n), v);
                 return Flow::Normal;
             }
             case NK::Assign:
@@ -987,7 +1047,7 @@ struct Interp::Impl {
             case NK::Continue:
                 return Flow::Continue;
             case NK::FnDecl:
-                globals[n.s] = Value(n.fn);
+                globals[idOf(n)] = Value(n.fn);
                 return Flow::Normal;
             case NK::Import:
                 importFile(n);
@@ -1037,9 +1097,9 @@ struct Interp::Impl {
     }
 
     Value callGlobal(const std::string& name, std::vector<Value>& args) {
-        auto it = globals.find(name);
-        if (it == globals.end() || !it->second.isCallable()) return Value();
-        Value f = it->second;
+        const Value* g = findGlobal(name);
+        if (!g || !g->isCallable()) return Value();
+        Value f = *g;
         return callValue(f, args, 0);
     }
 
@@ -1198,16 +1258,16 @@ Value Interp::callGlobal(const std::string& name, std::vector<Value> args) {
 }
 
 bool Interp::hasGlobal(const std::string& name) const {
-    return impl->globals.count(name) > 0;
+    return impl->findGlobal(name) != nullptr;
 }
 
 Value Interp::getGlobal(const std::string& name) const {
-    auto it = impl->globals.find(name);
-    return it == impl->globals.end() ? Value() : it->second;
+    const Value* g = impl->findGlobal(name);
+    return g ? *g : Value();
 }
 
 void Interp::setGlobal(const std::string& name, Value value) {
-    impl->globals[name] = std::move(value);
+    impl->globals[impl->idOf(name)] = std::move(value);
 }
 
 }  // namespace va

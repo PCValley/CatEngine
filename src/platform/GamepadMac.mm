@@ -37,12 +37,15 @@ void Gamepad::pollGameController(Input& input) {
         // A, B, X and Y are named by their place, so on a PlayStation pad they are cross, circle, square and triangle.
         GCExtendedGamepad* state = [pad extendedGamepad];
         std::vector<std::string> now;
-        if ([[state buttonA] isPressed]) now.push_back("e");
-        if ([[state buttonB] isPressed] || [[state buttonMenu] isPressed]) now.push_back("esc");
-        if ([[state buttonX] isPressed]) now.push_back("r");
-        if ([[state buttonY] isPressed]) now.push_back("f5");
-        if ([[state leftShoulder] isPressed]) now.push_back("q");
-        if ([[state rightShoulder] isPressed]) now.push_back("l");
+        if ([[state buttonA] isPressed]) now.push_back("a");
+        if ([[state buttonB] isPressed]) now.push_back("b");
+        if ([[state buttonX] isPressed]) now.push_back("x");
+        if ([[state buttonY] isPressed]) now.push_back("y");
+        if ([[state leftShoulder] isPressed]) now.push_back("lb");
+        if ([[state rightShoulder] isPressed]) now.push_back("rb");
+        if ([[state buttonMenu] isPressed]) now.push_back("start");
+        // Not every pad has the second small button (Options on PlayStation, View on Xbox).
+        if ([state buttonOptions] && [[state buttonOptions] isPressed]) now.push_back("select");
         // The left stick and the D-pad both drive the four directions. The stick runs from -1 to 1, and its up is positive.
         constexpr float kDeadzone = 0.37f;
         const float x = [[[state leftThumbstick] xAxis] value];

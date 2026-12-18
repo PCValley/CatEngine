@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cmath>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -17,19 +18,46 @@
 #include "render/EngineLogo.h"
 #include "render/Png.h"
 
+#ifdef PV_PS4
+#include <orbis/libkernel.h>
+#endif
+
 namespace pv {
 
 namespace {
 
+#ifdef PV_PS4
+// Real time in microseconds since the game started. steady_clock can't be used on the PS4: the C library numbers its
+// clocks as Linux does, and the PS4's kernel (FreeBSD) reads Linux's monotonic clock as the time spent on the CPU,
+// which hardly moves while the game waits for the next frame.
+struct Clock {
+    using duration = std::chrono::microseconds;
+    using rep = duration::rep;
+    using period = duration::period;
+    using time_point = std::chrono::time_point<Clock>;
+    static time_point now() { return time_point(duration(static_cast<rep>(sceKernelGetProcessTime()))); }
+};
+#else
+using Clock = std::chrono::steady_clock;
+#endif
+
 // Turns raw keys into action names. A physical key bound to an action gives that action. A key that
-// is an action's own default but has been moved elsewhere does nothing. Any other key (enter, f11,
-// gamepad names without the "pad:" prefix) keeps its name.
+// is an action's own default but has been moved elsewhere does nothing. Any other key (enter, f11) keeps its name.
+// Gamepad buttons go through `padBinds`, and the gamepad's directions are always the directions.
 std::unordered_set<std::string> mapKeys(const std::unordered_set<std::string>& raw,
-                                        const std::map<std::string, std::string>& binds) {
+                                        const std::map<std::string, std::string>& binds,
+                                        const std::map<std::string, std::string>& padBinds) {
     std::unordered_set<std::string> out;
     for (const std::string& name : raw) {
         if (name.rfind("pad:", 0) == 0) {
-            out.insert(name.substr(4));
+            const std::string button = name.substr(4);
+            if (button == "up" || button == "down" || button == "left" || button == "right") {
+                out.insert(button);
+                continue;
+            }
+            for (const auto& [action, bound] : padBinds) {
+                if (bound == button) out.insert(action);
+            }
             continue;
         }
         bool bound = false;
@@ -53,6 +81,11 @@ constexpr int kMaxStepsPerFrame = 5;  // avoid a spiral of death after a long st
 // for a build/ folder inside the project). In a macOS .app it is in Contents/Resources. Falls back to "game" in the current folder.
 std::string findGameFolder(const std::string& exePath, const std::string& explicitDir) {
     if (!explicitDir.empty()) return explicitDir;
+#ifdef PV_PS4
+    // The game's package is mounted at /app0.
+    (void)exePath;
+    return "/app0/game";
+#endif
     std::filesystem::path exeDir = std::filesystem::absolute(exePath.empty() ? "." : exePath).parent_path();
     const std::filesystem::path candidates[] = {exeDir / "game", exeDir / ".." / "game",
                                                 exeDir / ".." / "Resources" / "game", std::filesystem::path("game")};
@@ -65,6 +98,7 @@ std::string findGameFolder(const std::string& exePath, const std::string& explic
 // Where saves go, per platform:
 //   Windows: Saves\ in the settings folder
 //   macOS and Linux: saves/ in the settings folder (see configDirectory)
+//   PS4: saves/ in /data/<game> (see configDirectory)
 //   Android: the app's data folder, saves/ (not wired up yet; see the port notes)
 std::string saveDirectory() {
 #if defined(_WIN32)
@@ -88,6 +122,10 @@ int zoomFor(int w, int h) {
 Engine::Engine(EngineOptions options)
     : options_(std::move(options)), canvas_(kWidth, kHeight) {
     setGameInfo(options_.gameName, options_.gameLogo, options_.saveFolder);
+#ifdef PV_PS4
+    // The PS4 has no terminal, so errors go to a file that FTP can reach.
+    std::freopen((configDirectory() + "/log.txt").c_str(), "w", stderr);
+#endif
     settings_.load(configDirectory());
     int windowW = options_.windowW > 0 ? options_.windowW : kWidth * options_.scale;
     int windowH = options_.windowH > 0 ? options_.windowH : kHeight * options_.scale;
@@ -111,7 +149,9 @@ Engine::Engine(EngineOptions options)
     host_.configDir = configDirectory();
     host_.settings = &settings_;
     host_.audio = &audio_;
-    std::filesystem::create_directories(host_.dataDir);
+    // A folder that can't be made shows up later, as saves that fail.
+    std::error_code ec;
+    std::filesystem::create_directories(host_.dataDir, ec);
     registerHost(interp_, host_);
     // Scripts read these: VERSION for the title screen, DEV_BUILD for the debug line.
     interp_.setGlobal("GAME_NAME", va::Value(gameInfo().name));
@@ -236,10 +276,18 @@ bool Engine::introKeyPressed() {
 
 bool Engine::startUp() {
     std::atomic<bool> booted{false};
+#ifdef PV_PS4
+    // Threads may get a small stack on the PS4, which reading the scripts could run out of. The game boots on this
+    // thread instead, behind a loading screen that stands still.
+    std::thread loader;
+#else
+    loading_ = true;
     std::thread loader([this, &booted] {
         boot();
+        loading_ = false;
         booted = true;
     });
+#endif
     // The loader must finish before this returns, however it returns.
     struct Join {
         std::thread& t;
@@ -248,8 +296,8 @@ bool Engine::startUp() {
         }
     } join{loader};
 
-    const auto start = std::chrono::steady_clock::now();
-    auto elapsed = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(); };
+    const auto start = Clock::now();
+    auto elapsed = [&] { return std::chrono::duration<double>(Clock::now() - start).count(); };
     auto wait = [] { std::this_thread::sleep_for(std::chrono::milliseconds(16)); };
 
     // 1. The game's logo. It is drawn every frame, so it follows the window when it changes size.
@@ -262,19 +310,24 @@ bool Engine::startUp() {
     }
 
     // 2. The loading screen, only while the game is still booting.
-    const auto loadStart = std::chrono::steady_clock::now();
+#ifdef PV_PS4
+    if (!splashFrame(0.0, "LOADING")) return false;
+    boot();
+    booted = true;
+#endif
+    const auto loadStart = Clock::now();
     while (!booted) {
-        const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - loadStart).count();
+        const double t = std::chrono::duration<double>(Clock::now() - loadStart).count();
         if (!splashFrame(std::fmod(t, 1.0), "LOADING")) return false;
         wait();
     }
-    join.t.join();
+    if (loader.joinable()) loader.join();
 
     // 3. The CatEngine logo, with its sound.
     callHook("intro_sound", {});
-    const auto engineStart = std::chrono::steady_clock::now();
+    const auto engineStart = Clock::now();
     skip = false;
-    while (!skip && std::chrono::duration<double>(std::chrono::steady_clock::now() - engineStart).count() <
+    while (!skip && std::chrono::duration<double>(Clock::now() - engineStart).count() <
                         kCatEngineLogoSeconds) {
         if (!platform_->poll(raw_)) return false;
         skip = introKeyPressed();
@@ -307,27 +360,35 @@ int Engine::run() {
     }
 
     const bool fixed = platform_->fixedStep();
-    auto last = std::chrono::steady_clock::now();
+    auto last = Clock::now();
     double accumulator = 0;
 
     while (platform_->poll(raw_)) {
-        const auto frameStart = std::chrono::steady_clock::now();
+        const auto frameStart = Clock::now();
         input_.padPressed = raw_.padPressed;
         input_.padStyle = raw_.padStyle;
-        input_.down = mapKeys(raw_.down, input_.binds);
-        input_.pressed = mapKeys(raw_.pressed, input_.binds);
+        input_.down = mapKeys(raw_.down, input_.binds, input_.padBinds);
+        input_.pressed = mapKeys(raw_.pressed, input_.binds, input_.padBinds);
         raw_.mouse.wanted = input_.mouse.wanted;
         input_.mouse = raw_.mouse;
-        // Whichever device was used last decides which buttons the hints show.
+        // Whichever device was used last decides which buttons the hints show. Only a keyboard key switches back to the
+        // keyboard: a controller press can still be in `pressed` a frame later, when it is no longer new. The PS4 has
+        // the controller only.
+#ifdef PV_PS4
+        input_.lastPad = true;
+#else
         if (raw_.padPressed) {
             input_.lastPad = true;
-        } else if (!raw_.pressed.empty()) {
-            input_.lastPad = false;
+        } else {
+            for (const std::string& key : raw_.pressed) {
+                if (key.rfind("pad:", 0) != 0) input_.lastPad = false;
+            }
         }
+#endif
         syncToWindow();
         double frameTime = kStep;
         if (!fixed) {
-            auto now = std::chrono::steady_clock::now();
+            auto now = Clock::now();
             frameTime = std::chrono::duration<double>(now - last).count();
             last = now;
         }
@@ -364,9 +425,12 @@ int Engine::run() {
 
         // Real windows: wait out the rest of the frame, so the game draws at most 60 frames a second.
         // Without this the loop runs flat out and uses a whole CPU core (and, on Wayland, floods the compositor).
+        // sleep_for, not sleep_until: with the PS4's own clock, libc++'s sleep_until waits on a condition variable,
+        // which fails there and ends the program.
         if (!fixed) {
-            std::this_thread::sleep_until(frameStart + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                                                            std::chrono::duration<double>(kStep)));
+            const auto left = frameStart + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(kStep)) -
+                              Clock::now();
+            if (left > Clock::duration::zero()) std::this_thread::sleep_for(left);
         }
     }
 
@@ -393,6 +457,8 @@ void Engine::syncToWindow() {
     if (platform_) platform_->windowSize(w, h);
     if (w < 1 || h < 1) return;
     if (w != canvas_.width() || h != canvas_.height()) canvas_ = Canvas(w, h);
+    // The loading thread owns the scripts until it is done. The next frame after that sets these.
+    if (loading_) return;
 
     int zoom = zoomFor(w, h);
     interp_.setGlobal("SCREEN_W", static_cast<double>(w));
