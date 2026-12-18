@@ -97,6 +97,9 @@ each group, with examples.
   voice is `[wave, volume, steps]`. Waves: 0 square, 1 triangle, 2 noise.
 - Files (relative to the `saves/` folder only): `read_file(name)` (string or nil),
   `write_file(name, text)` (bool), `file_exists(name)`, `list_saves()` (`.txt` names, newest first), `delete_save(name)`
+- Downloading (the PS4 only for now): `web_supported()`, `web_get(url)` (starts a download on its own thread and
+  returns `nil` until it's done, then the text, or `false` if it failed), `web_error(url)` (why it failed). Each address
+  is downloaded once per run, and files over 1 MB are refused.
 - Settings: `setting_get(name, fallback)`, `setting_set(name, text)`, `settings_save()`, `first_launch_pending()`,
   `mark_first_launch_done()`
 - Achievements: `ach_define(id, counter, need)`, `ach_set(counter, n)`, `ach_add(counter, n)`, `ach_get(counter)`,

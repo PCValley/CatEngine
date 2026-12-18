@@ -443,6 +443,14 @@ every time the game starts**, which keeps tests repeatable. Choose what your gam
 `time_now()` is the number of seconds the game has run. `platform_name()` is `"windows"` on Windows and `"linux"`
 everywhere else.
 
+### Downloading
+
+On the PS4, a game can download a small text file, such as a list of versions. Call `web_get(url)` once per update
+until it stops returning `nil`: the first call starts the download on its own thread, and later calls return the text,
+or `false` if it failed (`web_error(url)` says why). Each address is downloaded once per run. HTTPS certificates aren't
+checked, because the PS4's own list of authorities is old, so don't run what you download. On other systems
+`web_supported()` is false and `web_get` returns `false` straight away.
+
 ## 11. Launch options and testing
 
 | Option | What it does |

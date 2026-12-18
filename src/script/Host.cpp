@@ -4,6 +4,7 @@
 #include "render/Art.h"
 #include "render/Png.h"
 #include "audio/Audio.h"
+#include "net/Web.h"
 
 #include <algorithm>
 #include <cctype>
@@ -11,6 +12,9 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <memory>
+#include <mutex>
+#include <thread>
 #include <sstream>
 #include <stdexcept>
 
@@ -240,6 +244,41 @@ void need(const Args& a, size_t lo, size_t hi, const char* name) {
     if (a.size() < lo || a.size() > hi) {
         throw std::runtime_error(std::string(name) + " got " + std::to_string(a.size()) + " arguments");
     }
+}
+
+}  // namespace
+
+namespace {
+
+// One download for web_get. The thread that runs it holds its own reference, so it can finish after the game moves on.
+struct WebJob {
+    std::mutex lock;
+    bool done = false, ok = false;
+    std::string body, error;
+};
+
+std::shared_ptr<WebJob> webJob(const std::string& url) {
+    static std::mutex lock;
+    static std::map<std::string, std::shared_ptr<WebJob>> jobs;
+    std::lock_guard<std::mutex> hold(lock);
+    auto& job = jobs[url];
+    if (job) return job;
+    job = std::make_shared<WebJob>();
+    if (!webSupported()) {
+        job->done = true;
+        job->error = "downloading isn't supported on this system";
+        return job;
+    }
+    std::thread([job, url] {
+        std::string body, error;
+        const bool ok = webGet(url, body, error);
+        std::lock_guard<std::mutex> hold(job->lock);
+        job->ok = ok;
+        job->body = std::move(body);
+        job->error = std::move(error);
+        job->done = true;
+    }).detach();
+    return job;
 }
 
 }  // namespace
@@ -817,6 +856,28 @@ void registerHost(va::Interp& interp, HostState& st) {
         }
         std::error_code ec;
         return std::filesystem::remove(s->dataDir + "/" + name, ec);
+    });
+    // ---- downloading (the PS4 only for now)
+    // web_get(url) starts downloading a small text file the first time, on its own thread, and returns nil while it
+    // runs. Later calls return the text when it is done, or false when it failed (web_error(url) says why). Each
+    // address is downloaded once per run.
+    interp.defineNative("web_supported", [](Args& a) -> va::Value {
+        need(a, 0, 0, "web_supported");
+        return webSupported();
+    });
+    interp.defineNative("web_get", [](Args& a) -> va::Value {
+        need(a, 1, 1, "web_get");
+        auto job = webJob(a[0].asStr());
+        std::lock_guard<std::mutex> hold(job->lock);
+        if (!job->done) return va::Value();
+        if (!job->ok) return false;
+        return job->body;
+    });
+    interp.defineNative("web_error", [](Args& a) -> va::Value {
+        need(a, 1, 1, "web_error");
+        auto job = webJob(a[0].asStr());
+        std::lock_guard<std::mutex> hold(job->lock);
+        return job->done && !job->ok ? job->error : std::string();
     });
     // ---- settings (in the config folder, not the save folder)
     interp.defineNative("setting_get", [s](Args& a) -> va::Value {

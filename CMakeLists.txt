@@ -67,6 +67,7 @@ add_library(catengine STATIC
     src/audio/AudioOutput.cpp
     src/script/VaLang.cpp
     src/script/Host.cpp
+    src/net/Web.cpp
 )
 target_include_directories(catengine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_compile_definitions(catengine PUBLIC PV_ENGINE_VERSION="${CATENGINE_VERSION}" PV_ENGINE_BUILD="${PV_ENGINE_BUILD}")
@@ -123,7 +124,7 @@ endif()
 if(CATENGINE_PS4)
     target_sources(catengine PRIVATE src/platform/NoX11.cpp)
     target_compile_definitions(catengine PUBLIC PV_PS4=1)
-    target_link_libraries(catengine PUBLIC SceVideoOut SceAudioOut ScePad SceUserService)
+    target_link_libraries(catengine PUBLIC SceVideoOut SceAudioOut ScePad SceUserService SceSysmodule SceNet SceSsl SceHttp)
     message(STATUS "CatEngine: PS4 screen, controller and sound (OpenOrbis)")
 elseif(APPLE)
     target_sources(catengine PRIVATE src/platform/Cocoa.mm src/platform/GamepadMac.mm src/platform/NoX11.cpp)
