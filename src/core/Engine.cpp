@@ -77,10 +77,6 @@ std::unordered_set<std::string> mapKeys(const std::unordered_set<std::string>& r
 
 constexpr double kStep = 1.0 / 60.0;  // seconds per game update
 constexpr int kMaxStepsPerFrame = 5;  // avoid a spiral of death after a long stall
-// A gamepad direction held down presses again, so lists scroll: first after kRepeatDelay updates, then every
-// kRepeatEvery updates (0.4 seconds, then 12 times a second).
-constexpr int kRepeatDelay = 24;
-constexpr int kRepeatEvery = 5;
 // The game folder: --game if given, otherwise "game" next to the program (or one level up,
 // for a build/ folder inside the project). In a macOS .app it is in Contents/Resources. Falls back to "game" in the current folder.
 std::string findGameFolder(const std::string& exePath, const std::string& explicitDir) {
@@ -493,7 +489,8 @@ void Engine::repeatPadDirections() {
             continue;
         }
         const int held = ++padHeld_[i];
-        if (held >= kRepeatDelay && (held - kRepeatDelay) % kRepeatEvery == 0) input_.pressed.insert(kDirections[i]);
+        const int delay = input_.repeatDelay;
+        if (delay > 0 && held >= delay && (held - delay) % input_.repeatEvery == 0) input_.pressed.insert(kDirections[i]);
     }
 }
 

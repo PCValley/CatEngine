@@ -463,6 +463,16 @@ void registerHost(va::Interp& interp, HostState& st) {
         }
         return va::Value();
     });
+    // How a held gamepad direction repeats: first after `delay` updates (60 a second), then every `every` updates.
+    // pad_repeat(0, 1) turns repeating off.
+    interp.defineNative("pad_repeat", [s](Args& a) -> va::Value {
+        need(a, 2, 2, "pad_repeat");
+        const double delay = a[0].asNum(), every = a[1].asNum();
+        if (delay < 0 || every < 1) throw std::runtime_error("pad_repeat: delay must be 0 or more, and every 1 or more");
+        s->input->repeatDelay = static_cast<int>(delay);
+        s->input->repeatEvery = static_cast<int>(every);
+        return va::Value();
+    });
     // The glyph sprite of a button for the connected pad, such as "glyph_ps_a".
     interp.defineNative("pad_glyph", [s](Args& a) -> va::Value {
         need(a, 1, 1, "pad_glyph");

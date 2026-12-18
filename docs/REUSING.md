@@ -210,6 +210,10 @@ returns the key in use, and `key_capture()` returns the next key pressed, for a 
 with the settings (section 8) and bind them again in `init`. To add an action, add it to `Input::binds` in
 `src/platform/Platform.h`.
 
+Holding a direction on a gamepad (the D-pad or the left stick) presses it again and again, so lists scroll: after 24
+updates (0.4 seconds), then every 5 (12 times a second). `pad_repeat(delay, every)` changes that, in updates, and
+`pad_repeat(0, 1)` turns it off.
+
 The other keys have fixed names: the letters and digits, `space`, `tab`, `enter` and `f6`. F11 always switches
 fullscreen.
 

@@ -58,6 +58,10 @@ struct Input {
     std::map<std::string, std::string> padBinds = {
         {"e", "a"}, {"esc", "b"}, {"r", "x"}, {"f5", "y"}, {"q", "lb"}, {"l", "start"},
     };
+    // A gamepad direction held down presses again, so lists scroll: first after repeatDelay game updates, then every
+    // repeatEvery updates. The default is 0.4 seconds, then 12 times a second. A delay of 0 turns it off.
+    int repeatDelay = 24;
+    int repeatEvery = 5;
     bool padPressed = false;   // a gamepad button or direction went down during the last poll
     bool lastPad = false;      // the most recent input came from a gamepad, so hints show its glyphs
     std::string padStyle;      // "xbox" or "playstation" for the connected gamepad, empty if none

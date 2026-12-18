@@ -80,7 +80,7 @@ each group, with examples.
   `draw_text(text, x, y, color [, scale])`, `text_width(text [, scale])`, `font_set("classic" or "large")`,
   `font_large()`
 - Color: `rgb(r, g, b)`, `rgba(r, g, b, a)`
-- Input: `key_down(name)` (held), `key_pressed(name)` (went down since the last update). Names are actions (`"e"`, `"esc"`, `"up"`, ...), not physical keys. `key_binding(action)` gives the physical key an action uses, `key_bind(action, key)` changes it, and `key_capture()` returns the next physical key pressed (or `nil`), for rebinding.
+- Input: `key_down(name)` (held), `key_pressed(name)` (went down since the last update). Names are actions (`"e"`, `"esc"`, `"up"`, ...), not physical keys. `key_binding(action)` gives the physical key an action uses, `key_bind(action, key)` changes it, and `key_capture()` returns the next physical key pressed (or `nil`), for rebinding. `pad_repeat(delay, every)` sets how a held gamepad direction repeats, in updates (`0` delay turns it off; the default is `24, 5`).
   Names: `a`–`z`, `0`–`9`, `up down left right space tab esc enter f5 f6`. The ones that can be rebound are
   `up down left right e esc f5 q r l`.
 - Mouse: `mouse_x()`, `mouse_y()` in screen pixels, `mouse_inside()` (over the window), `mouse_down(button)` (held),
