@@ -83,6 +83,9 @@ private:
     Sprite mouseIcon_;  // empty when the game uses the system's pointer
     Input raw_;    // what the platform reports: physical keys and gamepad names
     Input input_;  // what scripts read: action names, mapped through input_.binds
+    // How many updates each gamepad direction (up, down, left, right) has been held, for repeating it.
+    int padHeld_[4] = {0, 0, 0, 0};
+    void repeatPadDirections();
     Audio audio_;
     HostState host_;
     va::Interp interp_;
