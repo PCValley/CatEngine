@@ -135,7 +135,7 @@ Engine::Engine(EngineOptions options)
     int windowH = options_.windowH > 0 ? options_.windowH : kHeight * options_.scale;
     if (options_.headless) {
         platform_ = createHeadlessPlatform(windowW, windowH, options_.headlessFrames, options_.headlessKeys,
-                                            options_.headlessMouse);
+                                            options_.headlessMouse, options_.headlessTouch);
     } else {
         std::string title = gameInfo().name + " " + kVersion + (kDevBuild ? " (dev)" : "");
         platform_ = createWindowPlatform(windowW, windowH, options_.fullscreen, title,
@@ -211,7 +211,8 @@ void Engine::loadMouseIcon() {
 
 void Engine::showFrame() {
     // The icon goes over everything else. Its top left pixel is the one that points.
-    if (mouseIcon_.w > 0 && raw_.mouse.inside) {
+    // A finger needs no pointer.
+    if (mouseIcon_.w > 0 && raw_.mouse.inside && !raw_.touch.active) {
         canvas_.blit(mouseIcon_, raw_.mouse.x, raw_.mouse.y, false, zoomFor(canvas_.width(), canvas_.height()));
     }
     platform_->present(canvas_);
@@ -381,6 +382,9 @@ int Engine::run() {
         input_.pressed = mapKeys(raw_.pressed, input_.binds, input_.padBinds);
         raw_.mouse.wanted = input_.mouse.wanted;
         input_.mouse = raw_.mouse;
+        raw_.touch.screen = input_.touch.screen;
+        raw_.touch.stick = input_.touch.stick;
+        input_.touch = raw_.touch;
         // Whichever device was used last decides which buttons the hints show. Only a keyboard key switches back to the
         // keyboard: a controller press can still be in `pressed` a frame later, when it is no longer new. The PS4 has
         // the controller only.

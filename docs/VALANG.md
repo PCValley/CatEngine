@@ -97,6 +97,10 @@ each group, with examples.
   voice is `[wave, volume, steps]`. Waves: 0 square, 1 triangle, 2 noise.
 - Files (relative to the `saves/` folder only): `read_file(name)` (string or nil),
   `write_file(name, text)` (bool), `file_exists(name)`, `list_saves()` (`.txt` names, newest first), `delete_save(name)`
+- Touchscreen: `touch_active()` (the last input was a finger), `touch_screen(on)` (fingers touch the game instead of an
+  on-screen gamepad), `touch_stick(on)` (shows a joystick in the bottom left corner), `stick_x()` and `stick_y()` (-1 to
+  1), `safe_left()` and `safe_right()` (pixels a camera may cover)
+- `key_press(name)`: `key_pressed(name)` is true for the rest of this update, for buttons that are tapped or clicked
 - Downloading (the PS4 only for now): `web_supported()`, `web_get(url)` (starts a download on its own thread and
   returns `nil` until it's done, then the text, or `false` if it failed), `web_error(url)` (why it failed). Each address
   is downloaded once per run, and files over 1 MB are refused.

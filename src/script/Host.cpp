@@ -564,6 +564,50 @@ void registerHost(va::Interp& interp, HostState& st) {
         return s->input->mouse.wheel;
     });
 
+    // ---- touchscreen. A finger is the mouse's left button, except one that steers the joystick.
+    // True while the player's last input was a finger.
+    interp.defineNative("touch_active", [s](Args& a) -> va::Value {
+        need(a, 0, 0, "touch_active");
+        return s->input->touch.active;
+    });
+    // touch_screen(true): fingers touch the game itself, and there is no on-screen gamepad.
+    interp.defineNative("touch_screen", [s](Args& a) -> va::Value {
+        need(a, 1, 1, "touch_screen");
+        s->input->touch.screen = a[0].truthy();
+        return va::Value();
+    });
+    // touch_stick(true): there is a joystick in the bottom left corner, and a finger that lands on it steers. Needs
+    // touch_screen.
+    interp.defineNative("touch_stick", [s](Args& a) -> va::Value {
+        need(a, 1, 1, "touch_stick");
+        s->input->touch.stick = a[0].truthy();
+        return va::Value();
+    });
+    interp.defineNative("stick_x", [s](Args& a) -> va::Value {
+        need(a, 0, 0, "stick_x");
+        return s->input->touch.stickX;
+    });
+    interp.defineNative("stick_y", [s](Args& a) -> va::Value {
+        need(a, 0, 0, "stick_y");
+        return s->input->touch.stickY;
+    });
+    // Pixels at the left and right edge that a camera may cover.
+    interp.defineNative("safe_left", [s](Args& a) -> va::Value {
+        need(a, 0, 0, "safe_left");
+        return s->input->touch.safe.left;
+    });
+    interp.defineNative("safe_right", [s](Args& a) -> va::Value {
+        need(a, 0, 0, "safe_right");
+        return s->input->touch.safe.right;
+    });
+    // key_press("e"): for the rest of this update, key_pressed("e") is true, as if the player had pressed it. For
+    // buttons that a finger or the mouse clicks.
+    interp.defineNative("key_press", [s](Args& a) -> va::Value {
+        need(a, 1, 1, "key_press");
+        s->input->pressed.insert(a[0].asStr());
+        return va::Value();
+    });
+
     // ---- region maps (render/RegionMap.h). A region's id is its colour in the PNG, such as "c81e1e".
     // map_load("europe") reads assets/maps/europe.png. Returns how many regions it has.
     interp.defineNative("map_load", [s](Args& a) -> va::Value {

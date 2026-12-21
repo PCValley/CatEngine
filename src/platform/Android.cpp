@@ -142,7 +142,10 @@ public:
     bool poll(Input& input) override {
         input_ = &input;
         input.padPressed = false;
-        placeTouchPad();
+        placeTouchControls();
+        input.touch.active = showTouch_;
+        touch_.refresh(input);
+        updatePad();
         pump(0);
         if (!visible() && !theApp->destroyRequested) {
             inBackground = true;
@@ -151,6 +154,7 @@ public:
             while (!theApp->destroyRequested && !visible()) pump(-1);
         }
         inBackground = false;
+        input.touch.active = showTouch_;
         input.padStyle = padStyle_;
         input_ = nullptr;
         return !theApp->destroyRequested;
@@ -208,19 +212,19 @@ public:
     }
 
     void drawControls(Canvas& canvas, const Art& art) override {
-        if (showTouchPad_) touchPad_.draw(canvas, art, padStyle_);
+        if (showTouch_) touch_.draw(canvas, art, padStyle_);
     }
 
 private:
     // The camera's side changes when the phone is turned around, so this looks again twice a second.
-    void placeTouchPad() {
+    void placeTouchControls() {
         if (safeCountdown_-- <= 0) {
             safeCountdown_ = 30;
             safe_ = safeEdges();
         }
         int w = 0, h = 0;
         windowSize(w, h);
-        touchPad_.layout(w, h, {safe_.left / scale_, safe_.top / scale_, safe_.right / scale_, safe_.bottom / scale_});
+        touch_.layout(w, h, {safe_.left / scale_, safe_.top / scale_, safe_.right / scale_, safe_.bottom / scale_});
     }
 
     bool visible() const { return resumed_ && theApp->window != nullptr; }
@@ -263,7 +267,7 @@ private:
             if (x > kDeadzone || hatX > kDeadzone) axes_.insert("right");
             if (y < -kDeadzone || hatY < -kDeadzone) axes_.insert("up");
             if (y > kDeadzone || hatY > kDeadzone) axes_.insert("down");
-            if (!axes_.empty()) showTouchPad_ = false;
+            if (!axes_.empty()) showTouch_ = false;
             updatePad();
             return true;
         }
@@ -284,9 +288,11 @@ private:
                                    static_cast<int>(AMotionEvent_getY(event, i)) / scale_});
             }
         }
+        // Android took the touch back, such as for its own gesture. Nothing was tapped.
+        if (kind == AMOTION_EVENT_ACTION_CANCEL) touch_.cancel(*input_);
         if (kind == AMOTION_EVENT_ACTION_DOWN) input_->tapped = true;
-        showTouchPad_ = true;
-        touchPad_.update(fingers);
+        showTouch_ = true;
+        touch_.update(fingers, *input_);
         updatePad();
         return true;
     }
@@ -300,7 +306,7 @@ private:
         if (!button && fromPad) button = direction(code);
         if (button) {
             notePad(AInputEvent_getDeviceId(event));
-            showTouchPad_ = false;
+            showTouch_ = false;
             if (down) {
                 buttons_.insert(button);
             } else {
@@ -313,7 +319,7 @@ private:
         if (name.empty()) return false;  // such as the volume keys, which are Android's
         // The phone's Back button isn't a keyboard, so it doesn't turn the hints into keyboard keys.
         set(name, down, code == AKEYCODE_BACK);
-        if (code != AKEYCODE_BACK) showTouchPad_ = false;
+        if (code != AKEYCODE_BACK) showTouch_ = false;
         return true;
     }
 
@@ -321,7 +327,7 @@ private:
     void updatePad() {
         std::set<std::string> now = buttons_;
         now.insert(axes_.begin(), axes_.end());
-        now.insert(touchPad_.held().begin(), touchPad_.held().end());
+        now.insert(touch_.held().begin(), touch_.held().end());
         for (const std::string& name : padHeld_) {
             if (!now.count(name)) set("pad:" + name, false, true);
         }
@@ -339,11 +345,13 @@ private:
     }
 
     void releaseAll() {
-        if (input_) input_->down.clear();
+        if (input_) {
+            input_->down.clear();
+            touch_.cancel(*input_);
+        }
         buttons_.clear();
         axes_.clear();
         padHeld_.clear();
-        touchPad_.update({});
     }
 
     // Sony's controllers are drawn with PlayStation buttons, and all others with Xbox buttons.
@@ -361,8 +369,8 @@ private:
     std::set<std::string> buttons_;   // held on a gamepad, and the D-pad when it sends keys
     std::set<std::string> axes_;      // directions held on the stick, or a D-pad that sends axes
     std::set<std::string> padHeld_;   // everything held at the last change, fingers included
-    TouchPad touchPad_;
-    bool showTouchPad_ = true;        // hidden while a gamepad or keyboard is used, until the next touch
+    TouchScreen touch_;
+    bool showTouch_ = true;           // the last input was a finger. The controls are hidden while a gamepad or keyboard is used, until the next touch
     SafeEdges safe_;
     int safeCountdown_ = 0;
     int32_t padDevice_ = -1;

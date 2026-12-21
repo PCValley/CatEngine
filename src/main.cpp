@@ -23,6 +23,7 @@ void printUsage(const std::string& program) {
                  "  --frames N         headless: number of frames to run (default: 600)\n"
                  "  --keys SPEC        headless: key schedule, e.g. \"right*60,e\"\n"
                  "  --mouse SPEC       headless: mouse schedule, e.g. \"100:80*5,100:80+left*2,100:80+wheel1\"\n"
+                 "  --touch            headless: the mouse schedule is a finger on a touchscreen\n"
                  "  --screenshot FILE  write the last frame to a PNG on exit\n";
 }
 
@@ -73,6 +74,8 @@ int main(int argc, char** argv) {
             options.headlessKeys = next();
         } else if (arg == "--mouse") {
             options.headlessMouse = next();
+        } else if (arg == "--touch") {
+            options.headlessTouch = true;
         } else if (arg == "--screenshot") {
             options.screenshot = next();
         } else {

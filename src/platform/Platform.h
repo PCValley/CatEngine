@@ -40,6 +40,24 @@ struct Mouse {
     }
 };
 
+// Parts of the screen, at each side, that a camera or a rounded corner covers.
+struct SafeEdges {
+    int left = 0;
+    int top = 0;
+    int right = 0;
+    int bottom = 0;
+};
+
+// A touchscreen. The game chooses what fingers do: hold the buttons of an on-screen gamepad, or touch the game itself.
+// Then one finger is the mouse's left button, and another can steer a joystick (see TouchScreen in Touch.h).
+struct Touch {
+    bool active = false;             // the player's last input was a finger
+    bool screen = false;             // set by the game: fingers touch the game, and there is no on-screen gamepad
+    bool stick = false;              // set by the game: a finger landing on the joystick steers it
+    double stickX = 0, stickY = 0;   // -1 to 1 each, and never longer than 1 together
+    SafeEdges safe;
+};
+
 // Key names are lowercase: "a".."z", "0".."9", "up", "down", "left", "right",
 // "space", "tab", "esc", "enter", "f5", "f6", "f11".
 // Scripts see the logical view: `down` and `pressed` hold action names ("e", "esc", "up", ...), which the
@@ -70,6 +88,7 @@ struct Input {
     bool tapped = false;       // a finger touched the screen, anywhere; it skips the start-up logos
     std::string padStyle;      // "xbox" or "playstation" for the connected gamepad, empty if none
     Mouse mouse;
+    Touch touch;
 };
 
 class Platform {
@@ -125,8 +144,9 @@ std::unique_ptr<Platform> createWindowPlatform(int windowW, int windowH, bool fu
 // Offscreen run for tests and screenshots. `keys` is a schedule such as "right*60,e*1":
 // each entry holds a key for N frames (N defaults to 1). `mouse` is a second schedule that runs beside it, such as
 // "100:80*5,100:80+left*2,100:80+wheel-1": a position, then any buttons held there and notches of the wheel.
+// With `touch`, the left button is a finger instead, and "+finger30:200" is a second one.
 // Throws std::invalid_argument if `mouse` can't be read.
 std::unique_ptr<Platform> createHeadlessPlatform(int width, int height, int frames, const std::string& keys,
-                                                 const std::string& mouse = "");
+                                                 const std::string& mouse = "", bool touch = false);
 
 }  // namespace pv

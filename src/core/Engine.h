@@ -25,6 +25,7 @@ struct EngineOptions {
     int headlessFrames = 600;
     std::string headlessKeys;          // see createHeadlessPlatform
     std::string headlessMouse;
+    bool headlessTouch = false;        // the mouse schedule is a finger
     std::string screenshot;            // if set, the last frame is written to this PNG on exit
     int scale = 3;                     // window = 480x270 * scale, unless windowW/windowH are set
     int windowW = 0;                   // 0 = derive from scale

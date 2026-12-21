@@ -261,7 +261,13 @@ the gamepad's button pictures when they use one. The tokens are `{E}`, `{ESC}`, 
 
 On Android, a gamepad is drawn over the game: the D-pad on the left, and A, B, X, Y, LB and Start on the right. It holds
 the same buttons, so it needs no code either. It hides while the player uses a real gamepad or a keyboard. Android's
-Back is `esc`. Touches don't move the mouse, so a game that needs one can't be played by touch.
+Back is `esc`.
+
+A game can handle fingers itself. After `touch_screen(true)` there is no on-screen gamepad, and a finger is the mouse's
+left button (section 5). With `touch_stick(true)` as well, the engine draws a joystick in the bottom left corner. One
+finger steers it while another can still tap. `stick_x()` and `stick_y()` say where it is pushed, from -1 to 1. When a button on the screen is tapped, `key_press("e")` makes the rest of that update act as if E was
+pressed. `touch_active()` is false while the player uses a gamepad or a keyboard, so the game can show its key hints
+then. PCValley's [`touch.va`](https://github.com/PCValley/PCValley/blob/main/game/scripts/touch.va) does all of this.
 
 ## 5. Mouse
 
@@ -509,6 +515,12 @@ different key between them. The program ends with exit code 1 if a script failed
 
 ```sh
 ./mygame --headless --frames 60 --mouse "100:80*5,100:80+left,100:80,100:80+wheel2" --screenshot frame.png
+```
+
+With `--touch`, the left button is a finger on a touchscreen, and `+finger300:200` is a second one:
+
+```sh
+./mygame --headless --touch --frames 60 --mouse "100:200+left*3,130:200+left*20" --screenshot frame.png
 ```
 
 A debug build (`-DCMAKE_BUILD_TYPE=Debug`) prints a stack trace if the engine itself crashes, on Linux and macOS.

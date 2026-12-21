@@ -1,6 +1,7 @@
 #include "platform/Touch.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 
 #include "render/Art.h"
@@ -20,8 +21,15 @@ constexpr int kButtonSpread = 29;  // from the middle of the four buttons to eac
 constexpr int kSmallRadius = 13;
 constexpr int kMiss = 7;         // how far beside a control a finger may land
 
+constexpr int kStickRadius = 34;
+constexpr int kKnobRadius = 15;
+constexpr int kStickMiss = 24;       // how far beside the joystick a finger may land
+constexpr double kStickDead = 0.15;  // closer to the middle than this is standing still
+constexpr double kStickFull = 0.75;  // full speed from here on
+
 constexpr Color kBack = rgba(16, 18, 30, 105);
 constexpr Color kBackHeld = rgba(255, 230, 150, 130);
+constexpr Color kStickIdle = rgba(235, 235, 245, 90);
 constexpr Color kMark = rgba(235, 235, 245, 170);
 constexpr uint8_t kGlyphAlpha = 190;
 
@@ -152,6 +160,112 @@ void TouchPad::draw(Canvas& canvas, const Art& art, const std::string& padStyle)
         }
         canvas.blit(glyph, b.x - glyph.w * b.glyph / 2, b.y - glyph.h * b.glyph / 2, false, b.glyph);
     }
+}
+
+void TouchScreen::layout(int width, int height, const SafeEdges& safe) {
+    pad_.layout(width, height, safe);
+    width_ = width;
+    height_ = height;
+    safe_ = safe;
+    zoom_ = std::max(1, std::min(width / 480, height / 270));
+    baseX_ = safe.left + (kMargin + kStickRadius) * zoom_;
+    baseY_ = height - std::max(safe.bottom, kBottomBar * zoom_) - (6 + kStickRadius) * zoom_;
+}
+
+void TouchScreen::update(const std::vector<Finger>& fingers, Input& input) {
+    Touch& touch = input.touch;
+    fingers_ = fingers;
+    touch.safe = safe_;
+    if (touch.screen != screen_) {
+        for (const Finger& f : fingers) ignored_.insert(f.id);
+        stickFinger_ = mouseFinger_ = -1;
+        input.mouse.down.clear();
+        screen_ = touch.screen;
+    }
+    stick_ = touch.screen && touch.stick;
+    if (!stick_ && stickFinger_ >= 0) {
+        ignored_.insert(stickFinger_);
+        stickFinger_ = -1;
+    }
+    auto onScreen = [&](int id) {
+        return std::any_of(fingers.begin(), fingers.end(), [&](const Finger& f) { return f.id == id; });
+    };
+    for (auto it = ignored_.begin(); it != ignored_.end();) it = onScreen(*it) ? std::next(it) : ignored_.erase(it);
+
+    if (!screen_) {
+        std::vector<Finger> counted;
+        for (const Finger& f : fingers) {
+            if (!ignored_.count(f.id)) counted.push_back(f);
+        }
+        pad_.update(counted);
+        return;
+    }
+    pad_.update({});
+    touch.stickX = touch.stickY = 0;
+    if (!onScreen(stickFinger_)) stickFinger_ = -1;
+    if (mouseFinger_ >= 0 && !onScreen(mouseFinger_)) {
+        mouseFinger_ = -1;
+        input.mouse.release("left");
+        input.mouse.inside = false;
+    }
+    for (const Finger& f : fingers) {
+        if (ignored_.count(f.id)) continue;
+        if (stick_ && stickFinger_ < 0 && f.id != mouseFinger_ &&
+            std::hypot(f.x - baseX_, f.y - baseY_) <= (kStickRadius + kStickMiss) * zoom_) {
+            stickFinger_ = f.id;
+        }
+        if (f.id == stickFinger_) {
+            steer(f, touch);
+            continue;
+        }
+        const bool landed = mouseFinger_ < 0;
+        if (landed) mouseFinger_ = f.id;
+        if (f.id != mouseFinger_) {
+            ignored_.insert(f.id);
+            continue;
+        }
+        input.mouse.x = f.x;
+        input.mouse.y = f.y;
+        input.mouse.inside = true;
+        if (landed) input.mouse.press("left");
+    }
+}
+
+void TouchScreen::steer(const Finger& f, Touch& touch) {
+    const double radius = kStickRadius * zoom_;
+    const double dx = f.x - baseX_;
+    const double dy = f.y - baseY_;
+    const double length = std::hypot(dx, dy);
+    // The knob stops at the edge, however far the finger slides.
+    const double reach = length > radius ? radius / length : 1.0;
+    knobX_ = baseX_ + static_cast<int>(dx * reach);
+    knobY_ = baseY_ + static_cast<int>(dy * reach);
+    if (length < kStickDead * radius) return;
+    const double speed = std::min(1.0, (length / radius - kStickDead) / (kStickFull - kStickDead));
+    touch.stickX = dx / length * speed;
+    touch.stickY = dy / length * speed;
+}
+
+void TouchScreen::cancel(Input& input) {
+    fingers_.clear();
+    ignored_.clear();
+    stickFinger_ = mouseFinger_ = -1;
+    pad_.update({});
+    input.mouse.down.clear();
+    input.mouse.inside = false;
+    input.touch.stickX = input.touch.stickY = 0;
+}
+
+void TouchScreen::draw(Canvas& canvas, const Art& art, const std::string& padStyle) const {
+    if (!screen_) {
+        pad_.draw(canvas, art, padStyle);
+        return;
+    }
+    if (!stick_) return;
+    const bool held = stickFinger_ >= 0;
+    const int z = zoom_;
+    circle(canvas, baseX_, baseY_, kStickRadius * z, z, kBack);
+    circle(canvas, held ? knobX_ : baseX_, held ? knobY_ : baseY_, kKnobRadius * z, z, held ? kBackHeld : kStickIdle);
 }
 
 }  // namespace pv
