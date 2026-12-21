@@ -6,6 +6,7 @@ are written in VaLang, a small language the engine runs.
 | You get | Section |
 |---|---|
 | A window on Linux (X11 and Wayland), Windows and macOS | [1](#1-put-the-engine-next-to-your-game) |
+| An Android app, with an on-screen gamepad (experimental) | [1](#android) |
 | Your own game name, logo text and save folder | [1](#name-and-save-folder) |
 | Your own icon in the taskbar | [1](#icon) |
 | Sharp pixel art at any window size, sprites, two fonts with Latin, Cyrillic and Baltic letters | [3](#3-drawing) |
@@ -123,6 +124,30 @@ On macOS, build the program as a bundle (`MACOSX_BUNDLE`) with the `.icns` file 
 [`CMakeLists.txt`](https://github.com/PCValley/PCValley/blob/main/CMakeLists.txt) and
 [`packaging/`](https://github.com/PCValley/PCValley/tree/main/packaging).
 
+### Android
+
+Android support is experimental. On Android the game is a shared library that a native activity loads, so the program is
+made from another file:
+
+```cmake
+if(ANDROID)
+    add_library(mygame SHARED engine/src/main_android.cpp)
+else()
+    add_executable(mygame engine/src/main.cpp)
+endif()
+```
+
+Copy PCValley's [`packaging/android/`](https://github.com/PCValley/PCValley/tree/main/packaging/android) (the manifest,
+the icon, and a small Java activity that hides the system bars) and its
+[`tools/package-android.sh`](https://github.com/PCValley/PCValley/blob/main/tools/package-android.sh), which builds and
+signs the `.apk` without Gradle. Then change the package name `io.github.pcvalley`, the label and the library name in
+the manifest, the activity and the script. The script also puts your `game` folder in the package; the app copies it to
+its own storage the first time it starts, and again after an update.
+
+- Settings and saves go to the app's own storage, whatever `PV_SAVE_FOLDER` says.
+- A phone may close the app at any time once the player leaves it, so save in `leave()` (section 2).
+- Keep the signing key safe. Android refuses an update that is signed with a different key.
+
 ### Versions
 
 `PV_VERSION`, `PV_GAME_BUILD` and `PV_BUILD_DATE` reach your scripts as `GAME_VERSION`, `GAME_BUILD` and `BUILD_DATE`,
@@ -154,6 +179,7 @@ The engine calls these functions in `main.va`. Leave out any you don't need:
 | `update(dt)` | 60 times a second, `dt` in seconds. Game logic and input go here |
 | `draw()` | once per frame. Only drawing goes here |
 | `intro_sound()` | when the CatEngine logo appears at start-up |
+| `leave()` | on Android, when the player leaves the app. Save here, because the app may not come back |
 
 A first `main.va`:
 
@@ -232,6 +258,10 @@ A gamepad works without any code, because its buttons are actions too:
 Text can name the right button for the player. `draw_text("{E}: OPEN  {ESC}: BACK", ...)` shows the player's keys, or
 the gamepad's button pictures when they use one. The tokens are `{E}`, `{ESC}`, `{F5}`, `{Q}`, `{R}`, `{DPAD}`,
 `{DPAD_V}` and `{DPAD_H}`. A label after a bar replaces the keyboard's word, for translations: `{DPAD_V|HAUT/BAS}`.
+
+On Android, a gamepad is drawn over the game: the D-pad on the left, and A, B, X, Y, LB and Start on the right. It holds
+the same buttons, so it needs no code either. It hides while the player uses a real gamepad or a keyboard. Android's
+Back is `esc`. Touches don't move the mouse, so a game that needs one can't be played by touch.
 
 ## 5. Mouse
 
@@ -440,8 +470,8 @@ every time the game starts**, which keeps tests repeatable. Choose what your gam
 | `random_seed(1234)` | the same numbers for the same seed, such as a world the player can share |
 | `true_random()`, `true_random_int(lo, hi)` | every number comes from the operating system, and no seed affects it |
 
-`time_now()` is the number of seconds the game has run. `platform_name()` is `"windows"` on Windows and `"linux"`
-everywhere else.
+`time_now()` is the number of seconds the game has run. `platform_name()` is `"windows"`, `"macos"`,
+`"ps4"`, `"android"` or `"linux"`.
 
 ### Downloading
 

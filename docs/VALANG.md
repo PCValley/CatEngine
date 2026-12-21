@@ -105,7 +105,7 @@ each group, with examples.
 - Achievements: `ach_define(id, counter, need)`, `ach_set(counter, n)`, `ach_add(counter, n)`, `ach_get(counter)`,
   `ach_has(id)`, `ach_count()`, `ach_check()` (the ids unlocked by this call), `ach_reset()`, `ach_unlocked_text()`,
   `ach_counters_text()`, `ach_load_unlocked(text)`, `ach_load_counters(text)`
-- `platform_name()` is `"windows"` or `"linux"` (also on macOS).
+- `platform_name()` is `"windows"`, `"macos"`, `"ps4"`, `"android"` or `"linux"`.
 - `quit()` closes the game after the current frame.
 - Globals: `SCREEN_W` and `SCREEN_H` (the window in pixels), `ZOOM` (the whole-number scale for art and text),
   `GAME_NAME`, `VERSION` (also `GAME_VERSION`), `GAME_BUILD`, `BUILD_DATE`, `ENGINE_VERSION`, `ENGINE_BUILD`,
@@ -142,6 +142,8 @@ The engine calls these global functions if they exist:
 - `init()`: once, after `main.va` loads
 - `update(dt)`: 60 times a second, `dt = 1/60`
 - `draw()`: once per rendered frame
+- `intro_sound()`: when the CatEngine logo appears at start-up
+- `leave()`: on Android, when the player leaves the app, which may then be closed. Save here
 
 A runtime error stops the game and shows the message and file:line on screen.
 The same message is printed to stderr.
