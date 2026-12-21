@@ -44,7 +44,7 @@ std::string configDirectory() {
     }();
     return chosen;
 #elif defined(__ANDROID__)
-    return ".";  // placeholder until the Android port sets the data folder
+    return ".";  // not used: main_android.cpp gives an absolute save folder, the app's own storage
 #else
     const char* home = std::getenv("HOME");
     return std::string(home ? home : ".") + "/." + game.saveFolder;

@@ -22,6 +22,10 @@
 #include <orbis/libkernel.h>
 #endif
 
+#if defined(PV_PS4) || defined(__ANDROID__)
+#define PV_BOOT_ON_MAIN_THREAD
+#endif
+
 namespace pv {
 
 namespace {
@@ -99,7 +103,7 @@ std::string findGameFolder(const std::string& exePath, const std::string& explic
 //   Windows: Saves\ in the settings folder
 //   macOS and Linux: saves/ in the settings folder (see configDirectory)
 //   PS4: saves/ in /data/<game> (see configDirectory)
-//   Android: the app's data folder, saves/ (not wired up yet; see the port notes)
+//   Android: saves/ in the app's own storage (see main_android.cpp)
 std::string saveDirectory() {
 #if defined(_WIN32)
     return (std::filesystem::path(configDirectory()) / "Saves").string();
@@ -263,7 +267,8 @@ void Engine::drawCatEngineLogo() {
 // with its sound. A key press skips a logo.
 bool Engine::introKeyPressed() {
     if (raw_.pressed.count("f11")) platform_->toggleFullscreen();
-    bool other = false;
+    bool other = raw_.tapped;
+    raw_.tapped = false;
     for (const std::string& key : raw_.pressed) {
         if (key != "f11") other = true;
     }
@@ -276,9 +281,9 @@ bool Engine::introKeyPressed() {
 
 bool Engine::startUp() {
     std::atomic<bool> booted{false};
-#ifdef PV_PS4
-    // Threads may get a small stack on the PS4, which reading the scripts could run out of. The game boots on this
-    // thread instead, behind a loading screen that stands still.
+#ifdef PV_BOOT_ON_MAIN_THREAD
+    // Threads may get a small stack on the PS4 and on Android, which reading the scripts could run out of. The game
+    // boots on this thread instead, behind a loading screen that stands still.
     std::thread loader;
 #else
     loading_ = true;
@@ -310,7 +315,7 @@ bool Engine::startUp() {
     }
 
     // 2. The loading screen, only while the game is still booting.
-#ifdef PV_PS4
+#ifdef PV_BOOT_ON_MAIN_THREAD
     if (!splashFrame(0.0, "LOADING")) return false;
     boot();
     booted = true;
@@ -359,9 +364,14 @@ int Engine::run() {
         return 0;
     }
 
+    // A phone may close the game while the player is in another app, so its scripts get a chance to save first.
+    platform_->onLeave = [this] { callHook("leave", {}); };
     const bool fixed = platform_->fixedStep();
     auto last = Clock::now();
     double accumulator = 0;
+#ifdef __ANDROID__
+    input_.lastPad = true;  // phones have no keyboard, so the hints start with controller buttons
+#endif
 
     while (platform_->poll(raw_)) {
         const auto frameStart = Clock::now();
@@ -391,6 +401,10 @@ int Engine::run() {
             auto now = Clock::now();
             frameTime = std::chrono::duration<double>(now - last).count();
             last = now;
+#ifdef __ANDROID__
+            // Back from the background: the game stood still, so don't make up for the time away.
+            frameTime = std::min(frameTime, kStep * kMaxStepsPerFrame);
+#endif
         }
         accumulator += frameTime;
 
@@ -420,6 +434,7 @@ int Engine::run() {
         canvas_.clear(rgba(0, 0, 0));
         if (error_.empty()) callHook("draw", {});
         if (!error_.empty()) drawError(error_);
+        platform_->drawControls(canvas_, art_);
 
         showFrame();
         if (host_.quit) break;

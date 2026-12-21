@@ -12,7 +12,7 @@
 #include <orbis/UserService.h>
 #endif
 
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__)
 #include <fcntl.h>
 #include <linux/input-event-codes.h>
 #include <linux/joystick.h>
@@ -48,7 +48,7 @@ Gamepad::~Gamepad() {
 }
 
 void Gamepad::open() {
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__)
     // PCVALLEY_JOYSTICK overrides the device, which is handy for testing without a controller.
     const char* path = std::getenv("PCVALLEY_JOYSTICK");
     fd_ = ::open(path ? path : "/dev/input/js0", O_RDONLY | O_NONBLOCK);
@@ -87,7 +87,7 @@ void Gamepad::open() {
 }
 
 void Gamepad::close() {
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__)
     if (fd_ >= 0) ::close(fd_);
 #elif defined(PV_PS4)
     if (fd_ >= 0) scePadClose(fd_);
@@ -113,7 +113,7 @@ void Gamepad::setKey(const char* key, bool down, Input& input) {
 
 void Gamepad::poll(Input& input) {
     input.padPressed = false;
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__)
     if (fd_ < 0) {
         if (retryCountdown_ > 0) {
             --retryCountdown_;

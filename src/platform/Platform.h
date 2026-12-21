@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -8,6 +9,8 @@
 #include "render/Canvas.h"
 
 namespace pv {
+
+class Art;
 
 // The mouse. Positions are in pixels of the drawing area, the same units as SCREEN_W and SCREEN_H.
 // Buttons are "left", "middle" and "right".
@@ -64,6 +67,7 @@ struct Input {
     int repeatEvery = 5;
     bool padPressed = false;   // a gamepad button or direction went down during the last poll
     bool lastPad = false;      // the most recent input came from a gamepad, so hints show its glyphs
+    bool tapped = false;       // a finger touched the screen, anywhere; it skips the start-up logos
     std::string padStyle;      // "xbox" or "playstation" for the connected gamepad, empty if none
     Mouse mouse;
 };
@@ -85,6 +89,10 @@ public:
     // The window's icon, for the taskbar. Only X11 takes it from the running program. Wayland desktops read it from the
     // game's .desktop file, and Windows and macOS from the program itself.
     virtual void setIcon(const Sprite& icon) { (void)icon; }
+    // Draws controls over the finished picture, such as a phone's on-screen buttons.
+    virtual void drawControls(Canvas& canvas, const Art& art) { (void)canvas, (void)art; }
+    // Called from poll when the player leaves the app, before the game stops. The system may never let it go on.
+    std::function<void()> onLeave;
     // Current size of the drawing area in pixels. The framebuffer is always this size.
     virtual void windowSize(int& w, int& h) const = 0;
 };
@@ -101,6 +109,9 @@ std::unique_ptr<Platform> createCocoaPlatform(int windowW, int windowH, bool ful
 // The PS4's screen and controller (OpenOrbis). Returns nullptr if the build isn't for the PS4 or the screen can't be
 // opened.
 std::unique_ptr<Platform> createPs4Platform();
+
+// The Android app's screen, controllers and keyboards. Returns nullptr if the build isn't for Android.
+std::unique_ptr<Platform> createAndroidPlatform();
 
 // Wayland window. Returns nullptr if Wayland isn't available (not built in, or no display).
 std::unique_ptr<Platform> createWaylandPlatform(int windowW, int windowH, bool fullscreen, const std::string& title);

@@ -350,7 +350,7 @@ void registerHost(va::Interp& interp, HostState& st) {
         return static_cast<double>(hintWidth(s->input, s->art, a[0].toString(), scale));
     });
 
-    // "windows" or "linux": the game's own menus can hide options that only one platform has.
+    // "windows", "macos", "ps4", "android" or "linux": the game's own menus can hide options that only one platform has.
     interp.defineNative("platform_name", [](Args& a) -> va::Value {
         need(a, 0, 0, "platform_name");
 #if defined(_WIN32)
@@ -359,6 +359,8 @@ void registerHost(va::Interp& interp, HostState& st) {
         return std::string("macos");
 #elif defined(PV_PS4)
         return std::string("ps4");
+#elif defined(__ANDROID__)
+        return std::string("android");
 #else
         return std::string("linux");
 #endif

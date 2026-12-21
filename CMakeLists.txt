@@ -22,14 +22,15 @@ endif()
 #
 # macOS has its own window and the engine's own PNG reader. A library from Homebrew would have to be on every player's
 # Mac too.
-if(NOT APPLE AND NOT CATENGINE_PS4)
+# Android is built with the NDK's own toolchain file. Its screen, controllers and sound are all in the NDK.
+if(NOT APPLE AND NOT CATENGINE_PS4 AND NOT ANDROID)
     find_package(X11)
     find_package(PNG)
 endif()
 
 # Sound goes through PulseAudio when its client library is installed. Windows uses its own audio
 # API, so it needs nothing extra.
-if(NOT CATENGINE_PS4)
+if(NOT CATENGINE_PS4 AND NOT ANDROID)
     find_package(PkgConfig QUIET)
 endif()
 if(PKG_CONFIG_FOUND)
@@ -41,7 +42,7 @@ if(PKG_CONFIG_FOUND)
     pkg_check_modules(WAYLAND_CLIENT QUIET wayland-client)
     pkg_check_modules(XKBCOMMON QUIET xkbcommon)
 endif()
-if(NOT CATENGINE_PS4)
+if(NOT CATENGINE_PS4 AND NOT ANDROID)
     find_program(WAYLAND_SCANNER wayland-scanner)
 endif()
 
@@ -63,6 +64,8 @@ add_library(catengine STATIC
     src/platform/Win32.cpp
     src/platform/Gamepad.cpp
     src/platform/Ps4.cpp
+    src/platform/Android.cpp
+    src/platform/Touch.cpp
     src/audio/Audio.cpp
     src/audio/AudioOutput.cpp
     src/script/VaLang.cpp
@@ -83,7 +86,7 @@ if(WIN32)
 endif()
 
 # Debug builds print a stack trace to the terminal when the program crashes. The trace is POSIX-only.
-if(CMAKE_BUILD_TYPE STREQUAL "Debug" AND NOT WIN32 AND NOT CATENGINE_PS4)
+if(CMAKE_BUILD_TYPE STREQUAL "Debug" AND NOT WIN32 AND NOT CATENGINE_PS4 AND NOT ANDROID)
     target_compile_definitions(catengine PRIVATE PV_DEBUG_TRACE=1)
 endif()
 
@@ -126,6 +129,25 @@ if(CATENGINE_PS4)
     target_compile_definitions(catengine PUBLIC PV_PS4=1)
     target_link_libraries(catengine PUBLIC SceVideoOut SceAudioOut ScePad SceUserService SceSysmodule SceNet SceSsl SceHttp)
     message(STATUS "CatEngine: PS4 screen, controller and sound (OpenOrbis)")
+elseif(ANDROID)
+    # The NDK's glue runs the game on a thread of its own, with a 1 MB stack. Scripts that call each other deeply need
+    # more, so a copy of the glue asks for 16 MB.
+    set(CATENGINE_GLUE "${ANDROID_NDK}/sources/android/native_app_glue")
+    file(READ "${CATENGINE_GLUE}/android_native_app_glue.c" CATENGINE_GLUE_CODE)
+    string(REPLACE "pthread_attr_init(&attr);" "pthread_attr_init(&attr); pthread_attr_setstacksize(&attr, 16 << 20);"
+        CATENGINE_GLUE_BIG "${CATENGINE_GLUE_CODE}")
+    if(CATENGINE_GLUE_BIG STREQUAL CATENGINE_GLUE_CODE)
+        message(FATAL_ERROR "CatEngine: this NDK's native_app_glue has changed, so its stack can't be made bigger")
+    endif()
+    file(CONFIGURE OUTPUT android_native_app_glue.c CONTENT "${CATENGINE_GLUE_BIG}" @ONLY)
+    target_sources(catengine PRIVATE src/platform/NoX11.cpp "${CMAKE_CURRENT_BINARY_DIR}/android_native_app_glue.c")
+    set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/android_native_app_glue.c" PROPERTIES
+        COMPILE_FLAGS -Wno-unused-parameter)
+    target_include_directories(catengine PUBLIC "${CATENGINE_GLUE}")
+    # Android looks for this function by name, and nothing else calls it.
+    target_link_options(catengine PUBLIC -u ANativeActivity_onCreate)
+    target_link_libraries(catengine PUBLIC android log aaudio)
+    message(STATUS "CatEngine: Android screen, controllers and sound")
 elseif(APPLE)
     target_sources(catengine PRIVATE src/platform/Cocoa.mm src/platform/GamepadMac.mm src/platform/NoX11.cpp)
     set_source_files_properties(src/platform/Cocoa.mm src/platform/GamepadMac.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")

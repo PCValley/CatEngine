@@ -13,6 +13,10 @@
 #include <windows.h>
 #elif defined(__APPLE__)
 #include <AudioToolbox/AudioToolbox.h>
+#elif defined(__ANDROID__)
+#include <aaudio/AAudio.h>
+#include <chrono>
+#include "platform/Android.h"
 #elif defined(PV_PS4)
 #include <orbis/AudioOut.h>
 #include <orbis/UserService.h>
@@ -268,6 +272,82 @@ private:
 
 std::unique_ptr<AudioOutput> openPlatformOutput(RenderFn render) {
     auto out = std::make_unique<Ps4Output>(std::move(render));
+    if (!out->valid()) return nullptr;
+    return out;
+}
+
+#elif defined(__ANDROID__)
+
+// Plays through AAudio, which is part of Android 8 and later.
+class AndroidOutput : public AudioOutput {
+public:
+    explicit AndroidOutput(RenderFn render) : render_(std::move(render)) {
+        if (!open()) return;
+        valid_ = true;
+        thread_ = std::thread([this] { run(); });
+    }
+
+    ~AndroidOutput() override {
+        stop_ = true;
+        if (thread_.joinable()) thread_.join();
+        close();
+    }
+
+    bool valid() const { return valid_; }
+
+private:
+    bool open() {
+        AAudioStreamBuilder* builder = nullptr;
+        if (AAudio_createStreamBuilder(&builder) != AAUDIO_OK) return false;
+        AAudioStreamBuilder_setFormat(builder, AAUDIO_FORMAT_PCM_I16);
+        AAudioStreamBuilder_setChannelCount(builder, 2);
+        AAudioStreamBuilder_setSampleRate(builder, kRate);
+        const bool opened = AAudioStreamBuilder_openStream(builder, &stream_) == AAUDIO_OK;
+        AAudioStreamBuilder_delete(builder);
+        if (!opened) {
+            stream_ = nullptr;
+            return false;
+        }
+        AAudioStream_requestStart(stream_);
+        return true;
+    }
+
+    void close() {
+        if (stream_) AAudioStream_close(stream_);
+        stream_ = nullptr;
+    }
+
+    void run() {
+        std::vector<int16_t> buffer(2 * kFrames);
+        while (!stop_) {
+            // In the background the stream is closed, so the phone can rest. A stream also ends when headphones are
+            // plugged in or out, and is then opened again for the new output.
+            if (androidInBackground()) close();
+            if (!stream_ && (androidInBackground() || !open())) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                continue;
+            }
+            render_(buffer.data(), kFrames);
+            for (int done = 0; done < kFrames && !stop_;) {
+                const auto n = AAudioStream_write(stream_, buffer.data() + 2 * done, kFrames - done, 100000000);
+                if (n < 0) {
+                    close();
+                    break;
+                }
+                done += n;
+            }
+        }
+    }
+
+    RenderFn render_;
+    AAudioStream* stream_ = nullptr;
+    bool valid_ = false;
+    std::atomic<bool> stop_{false};
+    std::thread thread_;
+};
+
+std::unique_ptr<AudioOutput> openPlatformOutput(RenderFn render) {
+    auto out = std::make_unique<AndroidOutput>(std::move(render));
     if (!out->valid()) return nullptr;
     return out;
 }
