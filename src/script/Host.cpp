@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -793,6 +795,29 @@ void registerHost(va::Interp& interp, HostState& st) {
     interp.defineNative("time_now", [s](Args& a) -> va::Value {
         need(a, 0, 0, "time_now");
         return s->elapsed;
+    });
+    // local_date(): today's date on this device, as [year, month, day], with month and day counted from 1.
+    // For seasonal things such as Christmas. --date YYYY-MM-DD pretends it's another day.
+    interp.defineNative("local_date", [s](Args& a) -> va::Value {
+        need(a, 0, 0, "local_date");
+        int y = 1970, m = 1, d = 1;
+        if (s->date.empty() || std::sscanf(s->date.c_str(), "%d-%d-%d", &y, &m, &d) != 3) {
+            std::time_t now = std::time(nullptr);
+            std::tm local{};
+#if defined(_WIN32)
+            localtime_s(&local, &now);
+#else
+            localtime_r(&now, &local);
+#endif
+            y = local.tm_year + 1900;
+            m = local.tm_mon + 1;
+            d = local.tm_mday;
+        }
+        auto out = std::make_shared<va::Array>();
+        out->push_back(static_cast<double>(y));
+        out->push_back(static_cast<double>(m));
+        out->push_back(static_cast<double>(d));
+        return out;
     });
     interp.defineNative("quit", [s](Args& a) -> va::Value {
         need(a, 0, 0, "quit");

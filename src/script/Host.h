@@ -31,6 +31,7 @@ struct HostState {
     std::mt19937 rng{1234};  // the same numbers every run, until the game calls random_seed
     double elapsed = 0;   // seconds since start, updated by the engine
     Achievements achievements;  // the game's achievements, kept per save by the script (see docs/REUSING.md)
+    std::string date;     // YYYY-MM-DD from --date, so seasonal things can be tested. Empty = today
     bool quit = false;
 };
 

@@ -476,7 +476,7 @@ every time the game starts**, which keeps tests repeatable. Choose what your gam
 | `random_seed(1234)` | the same numbers for the same seed, such as a world the player can share |
 | `true_random()`, `true_random_int(lo, hi)` | every number comes from the operating system, and no seed affects it |
 
-`time_now()` is the number of seconds the game has run. `platform_name()` is `"windows"`, `"macos"`,
+`time_now()` is the number of seconds the game has run. `local_date()` is today's date on the device as `[year, month, day]`, for seasonal things; `--date YYYY-MM-DD` pretends another day, to test them. `platform_name()` is `"windows"`, `"macos"`,
 `"ps4"`, `"android"` or `"linux"`.
 
 ### Downloading
@@ -500,6 +500,7 @@ checked, because the PS4's own list of authorities is old, so don't run what you
 | `--frames N` | headless: how many frames to run |
 | `--keys SPEC`, `--mouse SPEC` | headless: what is pressed, and when |
 | `--screenshot FILE` | writes the last frame to a PNG |
+| `--date YYYY-MM-DD` | pretends today is this date, so `local_date()` returns it |
 
 Headless runs are for testing scripts, and for screenshots:
 

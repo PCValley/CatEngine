@@ -153,6 +153,7 @@ Engine::Engine(EngineOptions options)
     host_.configDir = configDirectory();
     host_.settings = &settings_;
     host_.audio = &audio_;
+    host_.date = options_.date;
     // A folder that can't be made shows up later, as saves that fail.
     std::error_code ec;
     std::filesystem::create_directories(host_.dataDir, ec);

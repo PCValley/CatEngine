@@ -32,6 +32,7 @@ struct EngineOptions {
     int windowH = 0;
     bool fullscreen = false;           // F11 toggles this at runtime
     std::string exportSprites;         // if set, write every sprite as PNG here and exit
+    std::string date;                  // if set (YYYY-MM-DD), local_date() returns this instead of today
 };
 
 // Owns the window, the framebuffer and the script VM, and runs the main loop.

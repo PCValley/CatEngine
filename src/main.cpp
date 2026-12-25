@@ -1,3 +1,4 @@
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -24,7 +25,8 @@ void printUsage(const std::string& program) {
                  "  --keys SPEC        headless: key schedule, e.g. \"right*60,e\"\n"
                  "  --mouse SPEC       headless: mouse schedule, e.g. \"100:80*5,100:80+left*2,100:80+wheel1\"\n"
                  "  --touch            headless: the mouse schedule is a finger on a touchscreen\n"
-                 "  --screenshot FILE  write the last frame to a PNG on exit\n";
+                 "  --screenshot FILE  write the last frame to a PNG on exit\n"
+                 "  --date YYYY-MM-DD  pretend today is this date, to test seasonal things\n";
 }
 
 }  // namespace
@@ -76,6 +78,13 @@ int main(int argc, char** argv) {
             options.headlessMouse = next();
         } else if (arg == "--touch") {
             options.headlessTouch = true;
+        } else if (arg == "--date") {
+            options.date = next();
+            int y = 0, m = 0, d = 0;
+            if (std::sscanf(options.date.c_str(), "%d-%d-%d", &y, &m, &d) != 3 || m < 1 || m > 12 || d < 1 || d > 31) {
+                std::cerr << "--date expects YYYY-MM-DD, e.g. 2026-12-25\n";
+                return 2;
+            }
         } else if (arg == "--screenshot") {
             options.screenshot = next();
         } else {

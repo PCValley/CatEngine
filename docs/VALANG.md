@@ -87,7 +87,7 @@ each group, with examples.
   `mouse_pressed(button)` and `mouse_released(button)` (since the last update), `mouse_wheel()` (notches since the last
   update, up is positive, a touchpad gives fractions). Buttons are `"left"`, `"middle"` and `"right"`. Read presses
   and the wheel in `update`, not in `draw`.
-- Random and time: `random()` in [0, 1), `random_int(lo, hi)` inclusive, `time_now()`.
+- Random and time: `random()` in [0, 1), `random_int(lo, hi)` inclusive, `time_now()`, `local_date()` (today as `[year, month, day]`; `--date YYYY-MM-DD` pretends another day).
   These repeat the same numbers every run until you call `random_seed()` (different every run) or `random_seed(n)`
   (repeats for the same `n`). `true_random()` and `true_random_int(lo, hi)` take every number from the operating system.
 - Region maps: see the table below.
