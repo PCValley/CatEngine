@@ -32,10 +32,12 @@ struct Voice {
     std::vector<std::string> steps;
 };
 
-// A music track loops over its steps. Each step is a sixteenth note at the track's tempo.
+// A music track loops over its steps. Each step is a sixteenth note at the track's tempo. A track played `once`
+// stops after one pass instead, and a track asked for while it plays starts when it ends, so it is never cut off.
 struct Track {
     double bpm;
     std::vector<Voice> voices;
+    bool once = false;
 };
 
 // The synth. Music and effects are mixed into interleaved stereo 16-bit audio by render().
@@ -54,7 +56,8 @@ public:
     void playSound(const std::string& name);
 
     void defineTrack(const std::string& name, Track track);
-    // Starts a track, looping. An empty name stops the music.
+    // Starts a track, looping. An empty name stops the music. While a `once` track is still playing, the new track
+    // waits and starts when it ends.
     void playTrack(const std::string& name);
 
     void setMusicOn(bool on);

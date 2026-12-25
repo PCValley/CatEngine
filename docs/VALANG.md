@@ -91,8 +91,9 @@ each group, with examples.
   These repeat the same numbers every run until you call `random_seed()` (different every run) or `random_seed(n)`
   (repeats for the same `n`). `true_random()` and `true_random_int(lo, hi)` take every number from the operating system.
 - Region maps: see the table below.
-- Sound: `sfx_define(name, tones)`, `sfx_play(name)`, `music_define(name, bpm, voices)`, `music_play(name)` (`""` stops
-  it), `audio_set(music, sound)` (on or off), `audio_active()`.
+- Sound: `sfx_define(name, tones)`, `sfx_play(name)`, `music_define(name, bpm, voices [, once])`, `music_play(name)`
+  (`""` stops it), `audio_set(music, sound)` (on or off), `audio_active()`. A track defined with `once` true plays one
+  pass, and a track asked for meanwhile starts when it ends, so a jingle is never cut off.
   A tone is `[wave, from Hz, to Hz, seconds, volume [, delay [, vibrato speed, vibrato depth, breath, formant]]]`, a
   voice is `[wave, volume, steps]`. Waves: 0 square, 1 triangle, 2 noise.
 - Files (relative to the `saves/` folder only): `read_file(name)` (string or nil),

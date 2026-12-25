@@ -401,12 +401,14 @@ void registerHost(va::Interp& interp, HostState& st) {
         if (s->audio) s->audio->playSound(a[0].asStr());
         return va::Value();
     });
-    // music_define(name, bpm, voices): each voice is [wave, volume, steps], where steps is a list
-    // of note names such as "C4" or "-" for a rest.
+    // music_define(name, bpm, voices [, once]): each voice is [wave, volume, steps], where steps is a list
+    // of note names such as "C4" or "-" for a rest. A track defined with `once` true plays one pass, and a track
+    // asked for meanwhile starts when it ends.
     interp.defineNative("music_define", [s](Args& a) -> va::Value {
-        need(a, 3, 3, "music_define");
+        need(a, 3, 4, "music_define");
         Track track{};
         track.bpm = a[1].asNum();
+        track.once = a.size() > 3 && a[3].truthy();
         for (const va::Value& row : *a[2].asArr()) {
             auto r = *row.asArr();
             if (r.size() != 3) throw std::runtime_error("music_define: a voice needs wave, volume and steps");

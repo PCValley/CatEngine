@@ -407,7 +407,9 @@ fn update(dt) {
 ```
 
 Music loops. Playing the track that is already on changes nothing, so you can call `music_play` in every update, and
-`music_play("")` stops it. `audio_set(music, sound)` turns each on or off, and `audio_active()` tells whether sound can be
+`music_play("")` stops it. A jingle that should play to its end, such as the music for a logo, is defined with `once`
+true: `music_define("jingle", 180, voices, true)`. It plays one pass, and a track asked for meanwhile starts when it
+ends. `audio_set(music, sound)` turns each on or off, and `audio_active()` tells whether sound can be
 heard at all. A tone can have four more numbers, for voices such as a meow: vibrato speed, vibrato depth, breath, and the
 centre of a vowel-like filter in Hz.
 

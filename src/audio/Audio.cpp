@@ -62,6 +62,7 @@ struct Audio::Impl {
     Track track;
     bool hasTrack = false;
     std::string trackName;
+    std::string nextName;   // the track to play when a `once` track ends
     double trackPos = 0;  // samples since the track started
     std::vector<double> voicePhase;
     std::vector<uint32_t> noiseSeed;
@@ -86,6 +87,33 @@ struct Audio::Impl {
         p.y2 = p.y1;
         p.y1 = y;
         return y * 2.0;
+    }
+
+    // Samples in one pass of the current track: its longest voice.
+    double passLength() const {
+        size_t steps = 0;
+        for (const Voice& v : track.voices) steps = std::max(steps, v.steps.size());
+        return steps * kRate * 60.0 / track.bpm / 4.0;
+    }
+
+    // Starts track `name` from its beginning. The caller holds the mutex. `name` is a copy, as it may be nextName,
+    // which this clears.
+    void startTrack(std::string name) {
+        trackName = name;
+        nextName.clear();
+        hasTrack = false;
+        if (name.empty()) return;
+        auto it = tracks.find(name);
+        if (it == tracks.end()) return;
+        track = it->second;
+        hasTrack = true;
+        trackPos = 0;
+        voicePhase.assign(track.voices.size(), 0.0);
+        noiseSeed.assign(track.voices.size(), 1u);
+        noiseValue.assign(track.voices.size(), 0.0);
+        for (size_t v = 0; v < track.voices.size(); ++v) {
+            noiseSeed[v] = 2654435761u * static_cast<uint32_t>(v + 1);
+        }
     }
 
     double randomNoise(uint32_t& seed) {
@@ -134,21 +162,18 @@ void Audio::defineTrack(const std::string& name, Track track) {
 
 void Audio::playTrack(const std::string& name) {
     std::lock_guard<std::mutex> lock(impl_->mutex);
-    if (name == impl_->trackName) return;
-    impl_->trackName = name;
-    impl_->hasTrack = false;
-    if (name.empty()) return;
-    auto it = impl_->tracks.find(name);
-    if (it == impl_->tracks.end()) return;
-    impl_->track = it->second;
-    impl_->hasTrack = true;
-    impl_->trackPos = 0;
-    impl_->voicePhase.assign(impl_->track.voices.size(), 0.0);
-    impl_->noiseSeed.assign(impl_->track.voices.size(), 1u);
-    impl_->noiseValue.assign(impl_->track.voices.size(), 0.0);
-    for (size_t v = 0; v < impl_->track.voices.size(); ++v) {
-        impl_->noiseSeed[v] = 2654435761u * static_cast<uint32_t>(v + 1);
+    Impl& s = *impl_;
+    if (name == s.trackName) {
+        s.nextName.clear();
+        return;
     }
+    // A `once` track plays to its end, as long as it can be heard: with the music off, or with no audio output to
+    // play it, it would never end, so it gives way at once.
+    if (s.hasTrack && s.track.once && s.musicOn && s.output && s.trackPos < s.passLength()) {
+        s.nextName = name;
+        return;
+    }
+    s.startTrack(name);
 }
 
 void Audio::setMusicOn(bool on) {
@@ -190,6 +215,7 @@ void Audio::render(int16_t* out, int frames) {
                 mix += waveSample(voice.wave, s.voicePhase[v]) * voice.vol * env * kMusicLevel;
             }
             s.trackPos += 1;
+            if (s.track.once && s.trackPos >= s.passLength()) s.startTrack(s.nextName);
         }
 
         if (s.soundOn) {
