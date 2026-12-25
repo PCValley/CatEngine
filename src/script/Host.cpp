@@ -402,7 +402,7 @@ void registerHost(va::Interp& interp, HostState& st) {
         return va::Value();
     });
     // music_define(name, bpm, voices [, once]): each voice is [wave, volume, steps], where steps is a list
-    // of note names such as "C4" or "-" for a rest. A track defined with `once` true plays one pass, and a track
+    // of note names such as "C4", "-" for a rest, or "~" to hold the note before it. A track defined with `once` true plays one pass, and a track
     // asked for meanwhile starts when it ends.
     interp.defineNative("music_define", [s](Args& a) -> va::Value {
         need(a, 3, 4, "music_define");

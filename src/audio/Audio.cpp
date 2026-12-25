@@ -156,6 +156,16 @@ void Audio::playSound(const std::string& name) {
 }
 
 void Audio::defineTrack(const std::string& name, Track track) {
+    // Work out once where each held note ("~") starts and how long it lasts, so render() doesn't have to.
+    for (Voice& v : track.voices) {
+        const size_t n = v.steps.size();
+        v.noteStart.assign(n, 0);
+        v.noteLength.assign(n, 1);
+        for (size_t i = 0; i < n; ++i) {
+            v.noteStart[i] = (v.steps[i] == "~" && i > 0) ? v.noteStart[i - 1] : i;
+            v.noteLength[v.noteStart[i]] = i - v.noteStart[i] + 1;
+        }
+    }
     std::lock_guard<std::mutex> lock(impl_->mutex);
     impl_->tracks[name] = std::move(track);
 }
@@ -199,12 +209,17 @@ void Audio::render(int16_t* out, int frames) {
                 if (voice.steps.empty()) continue;
                 size_t step = static_cast<size_t>(s.trackPos / stepLen) % voice.steps.size();
                 double inStep = std::fmod(s.trackPos, stepLen) / stepLen;
-                const std::string& note = voice.steps[step];
-                double env = 1.0 - 0.75 * inStep;  // each note fades over its step
-                if (note == "-" || note.empty()) continue;
+                // A held note ("~") goes on sounding the note it started as.
+                const size_t first = voice.noteStart[step];
+                const size_t length = voice.noteLength[first];
+                const std::string& note = voice.steps[first];
+                // A note on its own fades over its step. A held one fades out over all its steps, down to nothing.
+                double env = 1.0 - 0.75 * inStep;
+                if (length > 1) env = 1.0 - ((step - first) + inStep) / static_cast<double>(length);
+                if (note == "-" || note == "~" || note.empty()) continue;
                 if (voice.wave == Wave::Noise) {
                     // A noise hit: a new random value for every step it starts.
-                    if (inStep < 1.0 / 64.0) s.noiseValue[v] = s.randomNoise(s.noiseSeed[v]);
+                    if (step == first && inStep < 1.0 / 64.0) s.noiseValue[v] = s.randomNoise(s.noiseSeed[v]);
                     mix += s.noiseValue[v] * voice.vol * env * kMusicLevel;
                     continue;
                 }

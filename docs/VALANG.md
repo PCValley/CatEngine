@@ -93,7 +93,8 @@ each group, with examples.
 - Region maps: see the table below.
 - Sound: `sfx_define(name, tones)`, `sfx_play(name)`, `music_define(name, bpm, voices [, once])`, `music_play(name)`
   (`""` stops it), `audio_set(music, sound)` (on or off), `audio_active()`. A track defined with `once` true plays one
-  pass, and a track asked for meanwhile starts when it ends, so a jingle is never cut off.
+  pass, and a track asked for meanwhile starts when it ends, so a jingle is never cut off. In a voice's steps, `"-"` is a rest and
+  `"~"` holds the note before it, which then fades out over all its steps.
   A tone is `[wave, from Hz, to Hz, seconds, volume [, delay [, vibrato speed, vibrato depth, breath, formant]]]`, a
   voice is `[wave, volume, steps]`. Waves: 0 square, 1 triangle, 2 noise.
 - Files (relative to the `saves/` folder only): `read_file(name)` (string or nil),

@@ -25,11 +25,16 @@ struct Tone {
     double formant = 0;    // band-pass centre in Hz for a vowel-like colour (0 for none)
 };
 
-// One voice of a music track: one note per step, "C4", "A#3", "-" for a rest, or "x" for a noise hit.
+// One voice of a music track: one note per step, "C4", "A#3", "-" for a rest, "x" for a noise hit, or "~" to hold
+// the note before it for one more step. A note on its own fades over its step; a held note fades out over all of its
+// steps, so it rings out instead of stopping short.
 struct Voice {
     Wave wave;
     double vol;
     std::vector<std::string> steps;
+    // Filled in by Audio::defineTrack: for each step, the step its note started on, and that note's length in steps.
+    std::vector<size_t> noteStart;
+    std::vector<size_t> noteLength;
 };
 
 // A music track loops over its steps. Each step is a sixteenth note at the track's tempo. A track played `once`

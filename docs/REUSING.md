@@ -393,7 +393,8 @@ All sound is made by the engine's synth, so there are no sound files. Define it 
 fn init() {
   // Tones: [wave, from Hz, to Hz, seconds, volume, delay]. Waves: 0 square, 1 triangle, 2 noise.
   sfx_define("coin", [[0, 988, 988, 0.08, 0.5], [0, 1319, 1319, 0.2, 0.5, 0.08]])
-  // Voices: [wave, volume, steps]. A step is a sixteenth note: a note, "-" for a rest, or "x" for a noise hit.
+  // Voices: [wave, volume, steps]. A step is a sixteenth note: a note, "-" for a rest, "x" for a noise hit, or "~" to
+  // hold the note before it.
   music_define("theme", 100, [
     [1, 0.3, ["C4", "-", "E4", "-", "G4", "-", "E4", "-"]],
     [1, 0.3, ["C3", "-", "-", "-", "G2", "-", "-", "-"]],
@@ -405,6 +406,9 @@ fn update(dt) {
   if key_pressed("e") { sfx_play("coin") }
 }
 ```
+
+A note on its own is short: it fades over its sixteenth. Follow it with `"~"` steps to hold it, and it fades out
+over all of them, so a last note can ring out: `["C5", "~", "~", "~"]` is a quarter note.
 
 Music loops. Playing the track that is already on changes nothing, so you can call `music_play` in every update, and
 `music_play("")` stops it. A jingle that should play to its end, such as the music for a logo, is defined with `once`
