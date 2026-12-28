@@ -668,10 +668,21 @@ struct Interp::Impl {
     };
 
     std::vector<std::optional<Value>> globals;  // by name number; empty for a name that isn't a global
-    std::vector<Scope> scopes;  // block scopes of the running function; empty at top level
+    // Block scopes. The running function's are scopes[base] up to scopes[top - 1], and there are none at top level
+    // (top == base). The ones from `top` on are kept, empty, for the next block or call, so that entering a block or
+    // calling a function doesn't allocate memory: a game calls thousands of functions in every frame, and allocating is
+    // slow on the PS4.
+    std::vector<Scope> scopes;
+    size_t base = 0;
+    size_t top = 0;
+    // Argument lists, kept for the next call for the same reason.
+    std::vector<std::vector<Value>> argLists;
     std::unordered_set<std::string> loaded;
     std::vector<std::string> dirs;
-    std::string file = "<none>";
+    // The file of the running code, for error messages: the running function's FuncDef::file, or the name of the
+    // script being run. Both live while that code runs.
+    const std::string noFile = "<none>";
+    const std::string* file = &noFile;
     int depth = 0;
     Value ret;
 
@@ -680,8 +691,43 @@ struct Interp::Impl {
     }
 
     [[noreturn]] void fail(int line, const std::string& msg) const {
-        throw Error(file + ":" + std::to_string(line) + ": " + msg);
+        throw Error(*file + ":" + std::to_string(line) + ": " + msg);
     }
+
+    // Starts a block scope in the running function, and ends the innermost one. An ended scope keeps its memory.
+    void pushScope() {
+        if (top == scopes.size()) scopes.emplace_back();
+        ++top;
+    }
+    void popScope() {
+        scopes[--top].vars.clear();
+    }
+    // A block scope for as long as this lives, also when an error is thrown.
+    struct BlockScope {
+        Impl& s;
+        explicit BlockScope(Impl& s) : s(s) { s.pushScope(); }
+        ~BlockScope() { s.popScope(); }
+    };
+
+    // An argument list from those kept, given back empty when this goes.
+    struct ArgList {
+        Impl& s;
+        std::vector<Value> v;
+        explicit ArgList(Impl& s) : s(s) {
+            if (!s.argLists.empty()) {
+                v = std::move(s.argLists.back());
+                s.argLists.pop_back();
+            }
+        }
+        ~ArgList() {
+            v.clear();
+            try {
+                s.argLists.push_back(std::move(v));
+            } catch (...) {
+                // Out of memory: the list is simply not kept.
+            }
+        }
+    };
 
     int idOf(const std::string& name) {
         auto [it, added] = ids.emplace(name, static_cast<int>(ids.size()));
@@ -705,8 +751,8 @@ struct Interp::Impl {
     }
 
     Value* findVar(int id) {
-        for (auto it = scopes.rbegin(); it != scopes.rend(); ++it) {
-            if (Value* p = it->find(id)) return p;
+        for (size_t i = top; i > base; --i) {
+            if (Value* p = scopes[i - 1].find(id)) return p;
         }
         return globals[id] ? &*globals[id] : nullptr;
     }
@@ -812,11 +858,10 @@ struct Interp::Impl {
             }
             case NK::Call: {
                 Value callee = eval(*n.c[0]);
-                std::vector<Value> args;
-                args.reserve(n.c.size() - 1);
-                for (size_t i = 1; i < n.c.size(); ++i) args.push_back(eval(*n.c[i]));
+                ArgList args(*this);
+                for (size_t i = 1; i < n.c.size(); ++i) args.v.push_back(eval(*n.c[i]));
                 if (!callee.isCallable()) fail(n.line, "not a function (" + callee.typeName() + ")");
-                return callValue(callee, args, n.line);
+                return callValue(callee, args.v, n.line);
             }
             case NK::Index: {
                 Value obj = eval(*n.c[0]);
@@ -877,27 +922,29 @@ struct Interp::Impl {
         }
         if (depth >= 200) fail(line, "call stack too deep");
 
-        // Each call gets a fresh scope stack. Globals stay visible; caller locals do not.
+        // Each call starts its own scopes above the caller's. Globals stay visible; caller locals do not.
         struct Frame {
             Impl& s;
-            std::vector<Scope> savedScopes;
-            std::string savedFile;
+            size_t savedBase;
+            const std::string* savedFile;
             ~Frame() {
-                s.scopes = std::move(savedScopes);
-                s.file = std::move(savedFile);
+                s.popScope();
+                s.base = savedBase;
+                s.file = savedFile;
                 --s.depth;
             }
         };
-        Frame frame{*this, std::move(scopes), file};
-        scopes.clear();
-        scopes.emplace_back();
+        pushScope();
+        Frame frame{*this, base, file};
+        base = top - 1;
+        ++depth;
         if (fn->paramIds.size() != fn->params.size()) {
             fn->paramIds.clear();
             for (const std::string& param : fn->params) fn->paramIds.push_back(idOf(param));
         }
-        for (size_t i = 0; i < args.size(); ++i) scopes.back().set(fn->paramIds[i], args[i]);
-        file = fn->file;
-        ++depth;
+        // The arguments are the caller's to throw away, so they're moved, not copied.
+        for (size_t i = 0; i < args.size(); ++i) scopes[base].set(fn->paramIds[i], std::move(args[i]));
+        file = &fn->file;
 
         ret = Value();
         Flow flow = exec(*fn->body);
@@ -910,12 +957,7 @@ struct Interp::Impl {
     }
 
     Flow execBlock(const Node& n) {
-        struct Pop {
-            std::vector<Scope>& s;
-            ~Pop() { s.pop_back(); }
-        };
-        scopes.emplace_back();
-        Pop pop{scopes};
+        BlockScope scope(*this);
         for (const NodeP& s : n.c) {
             Flow f = exec(*s);
             if (f != Flow::Normal) return f;
@@ -924,18 +966,15 @@ struct Interp::Impl {
     }
 
     Flow execFor(const Node& n) {
-        struct Pop {
-            std::vector<Scope>& s;
-            ~Pop() { s.pop_back(); }
-        };
-        scopes.emplace_back();
-        Pop pop{scopes};
+        BlockScope scope(*this);
+        // By number: the body's own blocks may move the scopes in memory.
+        const size_t mine = top - 1;
         const Node& iter = *n.c[0];
         const Node& body = *n.c[1];
 
         const int var = idOf(n);
         auto runBody = [&](const Value& v) {
-            scopes.back().set(var, v);
+            scopes[mine].set(var, v);
             return exec(body);
         };
 
@@ -1016,8 +1055,8 @@ struct Interp::Impl {
                 return execBlock(n);
             case NK::Let: {
                 Value v = n.c.empty() ? Value() : eval(*n.c[0]);
-                if (scopes.empty()) globals[idOf(n)] = v;
-                else scopes.back().set(idOf(n), v);
+                if (top == base) globals[idOf(n)] = v;
+                else scopes[top - 1].set(idOf(n), v);
                 return Flow::Normal;
             }
             case NK::Assign:
@@ -1067,14 +1106,14 @@ struct Interp::Impl {
     void runScript(const std::string& src, const std::string& name) {
         struct Restore {
             Impl& s;
-            std::string savedFile;
+            const std::string* savedFile;
             ~Restore() {
                 s.dirs.pop_back();
                 s.file = savedFile;
             }
         };
         Restore restore{*this, file};
-        file = name;
+        file = &name;
         dirs.push_back(dirOf(name));
 
         NodeP prog = Parser(lex(src, name), name).program();

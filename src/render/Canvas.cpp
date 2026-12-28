@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <vector>
 
 namespace pv {
@@ -302,34 +303,60 @@ void Canvas::strokeRect(int x, int y, int w, int h, Color c) {
     fillRect(x + w - 1, y, 1, h, c);
 }
 
+namespace {
+
+// Draws one canvas row of a sprite: canvas pixels x0 up to x1 of `row`, from sprite pixels starting at `src` and going
+// `step` (1, or -1 when flipped). The first sprite pixel covers `first` canvas pixels, the others `scale`. Returns true
+// if every pixel drawn was opaque, so the row is now exactly the sprite's whatever was under it.
+bool blitRow(Color* row, const Color* src, int step, int x0, int x1, int first, int scale) {
+    bool opaque = true;
+    int n = first;
+    for (int dx = x0; dx < x1; dx += n, src += step, n = scale) {
+        n = std::min(n, x1 - dx);
+        const Color c = *src;
+        const uint32_t a = c >> 24;
+        if (a == 255) {
+            for (int k = 0; k < n; ++k) row[dx + k] = c;
+        } else {
+            opaque = false;
+            if (a != 0) {
+                for (int k = 0; k < n; ++k) row[dx + k] = blend(c, row[dx + k]);
+            }
+        }
+    }
+    return opaque;
+}
+
+}  // namespace
+
 void Canvas::blit(const Sprite& s, int x, int y, bool flipX, int scale) {
     // Only the part of the sprite that lands on the canvas is visited.
     int x0 = std::max(0, x);
     int y0 = std::max(0, y);
     int x1 = std::min(width_, x + s.w * scale);
     int y1 = std::min(height_, y + s.h * scale);
-    if (x0 >= x1) return;
-    // Each sprite pixel covers `scale` canvas pixels in a row. The loop walks the sprite instead of dividing for every
-    // canvas pixel, which is slow on the PS4's processor.
+    if (x0 >= x1 || y0 >= y1) return;
+    // Each sprite pixel covers a square of scale x scale canvas pixels. The loops walk the sprite, so each of its pixels
+    // is looked at once per canvas row instead of once per canvas pixel, and nothing is divided per pixel: the PS4's
+    // processor is slow. A sprite row whose pixels are all opaque, such as any floor's, is drawn on its first canvas row
+    // and copied to the others.
     const int firstSx = (x0 - x) / scale;
-    const int firstLeft = scale - (x0 - x) % scale;  // canvas pixels left for the first sprite pixel
+    const int first = scale - (x0 - x) % scale;  // canvas pixels across for the first sprite pixel
     const int step = flipX ? -1 : 1;
-    for (int dy = y0; dy < y1; ++dy) {
-        int sy = (dy - y) / scale;
-        Color* row = &pixels_[static_cast<size_t>(dy) * width_];
+    const size_t bytes = static_cast<size_t>(x1 - x0) * sizeof(Color);
+    for (int sy = (y0 - y) / scale;; ++sy) {
+        const int top = std::max(y0, y + sy * scale);
+        const int bottom = std::min(y1, y + (sy + 1) * scale);
+        if (top >= bottom) break;
         const Color* src = &s.pixels[static_cast<size_t>(sy) * s.w] + (flipX ? s.w - 1 - firstSx : firstSx);
-        int left = firstLeft;
-        for (int dx = x0; dx < x1; ++dx) {
-            if (left == 0) {
-                src += step;
-                left = scale;
-            }
-            --left;
-            const Color c = *src;
-            if ((c >> 24) == 255) {
-                row[dx] = c;
-            } else if ((c >> 24) != 0) {
-                row[dx] = blend(c, row[dx]);
+        Color* firstRow = &pixels_[static_cast<size_t>(top) * width_];
+        const bool opaque = blitRow(firstRow, src, step, x0, x1, first, scale);
+        for (int dy = top + 1; dy < bottom; ++dy) {
+            Color* row = &pixels_[static_cast<size_t>(dy) * width_];
+            if (opaque) {
+                std::memcpy(row + x0, firstRow + x0, bytes);
+            } else {
+                blitRow(row, src, step, x0, x1, first, scale);
             }
         }
     }
