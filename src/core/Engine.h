@@ -93,6 +93,7 @@ private:
     va::Interp interp_;
     std::unique_ptr<Platform> platform_;
     std::string error_;  // non-empty once a script has failed; the game freezes and shows it
+    bool gameMissing_ = false;  // the game folder isn't there, so error_ says how to fix that, not the script
     // True while the scripts load on another thread. The script globals are left alone then.
     std::atomic<bool> loading_{false};
 };

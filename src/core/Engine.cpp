@@ -220,6 +220,17 @@ void Engine::showFrame() {
 }
 
 void Engine::boot() {
+    // Without its folder the game can't start. This happens most often on Windows when the program is opened from
+    // inside its zip: Explorer copies only the program to a temporary folder, without the game folder.
+    if (!std::filesystem::is_regular_file(std::filesystem::path(gameRoot_) / "scripts" / "main.va")) {
+        gameMissing_ = true;
+        error_ = "THE GAME FOLDER WAS NOT FOUND NEXT TO THE PROGRAM.\n\n"
+                 "IF YOU OPENED IT FROM INSIDE A ZIP FILE, EXTRACT THE WHOLE ZIP FIRST (RIGHT-CLICK IT AND CHOOSE "
+                 "EXTRACT ALL), THEN START THE GAME FROM THE EXTRACTED FOLDER.\n\n"
+                 "OTHERWISE, KEEP THE GAME FOLDER NEXT TO THE PROGRAM.";
+        std::cerr << "game folder not found: " << gameRoot_ << "\n";
+        return;
+    }
     try {
         interp_.loadFile(gameRoot_ + "/scripts/main.va");
     } catch (const std::exception& e) {
@@ -491,14 +502,30 @@ void Engine::drawError(const std::string& message) {
     int zoom = zoomFor(canvas_.width(), canvas_.height());
     int line = 10 * zoom;
     canvas_.fillRect(0, 0, canvas_.width(), canvas_.height(), rgba(40, 0, 0, 230));
-    canvas_.drawText("SCRIPT ERROR", 8 * zoom, 8 * zoom, rgba(255, 120, 120), 2 * zoom);
+    canvas_.drawText(gameMissing_ ? "GAME FILES NOT FOUND" : "SCRIPT ERROR", 8 * zoom, 8 * zoom,
+                     rgba(255, 120, 120), 2 * zoom);
     int y = 32 * zoom;
+    // Lines break at "\n", and long ones at the last space that fits (or mid-word, for a path with no spaces).
     constexpr size_t kLineWidth = 76;
-    for (size_t pos = 0; pos < message.size(); pos += kLineWidth) {
-        canvas_.drawText(message.substr(pos, kLineWidth), 8 * zoom, y, rgba(255, 235, 235), zoom);
+    size_t start = 0;
+    while (start <= message.size()) {
+        size_t end = message.find('\n', start);
+        if (end == std::string::npos) end = message.size();
+        std::string rest = message.substr(start, end - start);
+        while (rest.size() > kLineWidth) {
+            size_t cut = rest.rfind(' ', kLineWidth);
+            if (cut == std::string::npos || cut == 0) cut = kLineWidth;
+            canvas_.drawText(rest.substr(0, cut), 8 * zoom, y, rgba(255, 235, 235), zoom);
+            y += line;
+            rest = rest.substr(cut == kLineWidth && rest[cut] != ' ' ? cut : cut + 1);
+        }
+        canvas_.drawText(rest, 8 * zoom, y, rgba(255, 235, 235), zoom);
         y += line;
+        start = end + 1;
     }
-    canvas_.drawText("FIX THE SCRIPT AND RESTART", 8 * zoom, y + 8 * zoom, rgba(255, 210, 120), zoom);
+    if (!gameMissing_) {
+        canvas_.drawText("FIX THE SCRIPT AND RESTART", 8 * zoom, y + 8 * zoom, rgba(255, 210, 120), zoom);
+    }
 }
 
 void Engine::repeatPadDirections() {
